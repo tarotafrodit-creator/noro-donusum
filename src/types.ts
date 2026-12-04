@@ -90,6 +90,7 @@ export interface NearbyPlace {
   distanceMeters: number;
   isIndoor: boolean;
   address?: string;
+  score?: number;
   source: 'tomtom' | 'osm';
   mapUrl?: string;
   isDayTrip?: boolean;

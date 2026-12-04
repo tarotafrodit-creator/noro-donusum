@@ -45,6 +45,7 @@ type PlaceFilter =
   | 'sport';
 
 type DistanceFilter = 'all' | 'walk' | 'trip';
+type SortMode = 'featured' | 'nearest' | 'farthest';
 
 const PLACE_FILTERS: { key: PlaceFilter; label: string }[] = [
   { key: 'all', label: 'Tümü' },
@@ -83,6 +84,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   // Mekan listesi filtresi & haritada seçili mekan
   const [filter, setFilter] = useState<PlaceFilter>('all');
   const [distanceFilter, setDistanceFilter] = useState<DistanceFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('featured');
   const [placeKeyword, setPlaceKeyword] = useState('');
   const [selectedPlace, setSelectedPlace] = useState<NearbyPlace | null>(null);
 
@@ -237,7 +239,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
 
   const filteredPlaces = useMemo(() => {
     const kw = placeKeyword.trim().toLowerCase();
-    return places.filter((p) => {
+    const list = places.filter((p) => {
       if (
         kw &&
         !p.name.toLowerCase().includes(kw) &&
@@ -251,7 +253,19 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
       if (distanceFilter === 'trip' && p.distanceMeters <= 2000) return false;
       return true;
     });
-  }, [places, filter, distanceFilter, placeKeyword]);
+
+    const sorted = [...list];
+    if (sortMode === 'nearest') {
+      sorted.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    } else if (sortMode === 'farthest') {
+      sorted.sort((a, b) => b.distanceMeters - a.distanceMeters);
+    } else {
+      sorted.sort(
+        (a, b) => (b.score ?? 0) - (a.score ?? 0) || a.distanceMeters - b.distanceMeters
+      );
+    }
+    return sorted;
+  }, [places, filter, distanceFilter, sortMode, placeKeyword]);
 
   const mapEmbedUrl = selectedPlace
     ? getOsmEmbedUrl(
@@ -614,24 +628,49 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
           ))}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 16 }}>
-          {(
-            [
-              { key: 'all', label: 'Tüm Mesafeler' },
-              { key: 'walk', label: 'Yürüme (≤ 2 km)' },
-              { key: 'trip', label: 'Kaçamak (2+ km)' },
-            ] as { key: DistanceFilter; label: string }[]
-          ).map((df) => (
-            <button
-              key={df.key}
-              type="button"
-              className={`chip ${distanceFilter === df.key ? 'selected' : ''}`}
-              onClick={() => setDistanceFilter(df.key)}
-              style={{ padding: '4px 10px', fontSize: '0.76rem' }}
-            >
-              {df.label}
-            </button>
-          ))}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {(
+              [
+                { key: 'all', label: 'Tüm Mesafeler' },
+                { key: 'walk', label: 'Yürüme (≤ 2 km)' },
+                { key: 'trip', label: 'Kaçamak (2+ km)' },
+              ] as { key: DistanceFilter; label: string }[]
+            ).map((df) => (
+              <button
+                key={df.key}
+                type="button"
+                className={`chip ${distanceFilter === df.key ? 'selected' : ''}`}
+                onClick={() => setDistanceFilter(df.key)}
+                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+              >
+                {df.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+              Sırala:
+            </span>
+            {(
+              [
+                { key: 'featured', label: 'Öne Çıkanlar' },
+                { key: 'nearest', label: 'En Yakın' },
+                { key: 'farthest', label: 'Uzaktaki Kaçamaklar' },
+              ] as { key: SortMode; label: string }[]
+            ).map((sm) => (
+              <button
+                key={sm.key}
+                type="button"
+                className={`chip ${sortMode === sm.key ? 'selected' : ''}`}
+                onClick={() => setSortMode(sm.key)}
+                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+              >
+                {sm.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {filteredPlaces.length === 0 ? (

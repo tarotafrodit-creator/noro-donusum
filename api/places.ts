@@ -4,6 +4,7 @@
 interface TomTomPoiResult {
   id?: string;
   dist?: number;
+  score?: number;
   poi?: {
     name?: string;
     categories?: string[];
@@ -30,6 +31,7 @@ interface UnifiedPlace {
   distanceMeters: number;
   isIndoor: boolean;
   address?: string;
+  score?: number;
   source: 'tomtom' | 'osm';
   mapUrl?: string;
   isDayTrip: boolean;
@@ -339,6 +341,7 @@ function parseTomTomResults(
       distanceMeters: dist,
       isIndoor: mapped.isIndoor,
       address: addr || undefined,
+      score: typeof r.score === 'number' ? r.score : undefined,
       source: 'tomtom',
       mapUrl: `https://www.openstreetmap.org/?mlat=${pLat}&mlon=${pLon}#map=16/${pLat}/${pLon}`,
       isDayTrip: dist >= 5000,
@@ -355,18 +358,22 @@ async function fetchTomTomPlaces(
   customQuery: string
 ): Promise<{ ok: boolean; status: number; places: UnifiedPlace[] }> {
   const maxMeters = Math.round(radiusKm * 1000);
-  const nearMeters = Math.min(maxMeters, 10000);
+  const nearMeters = Math.min(maxMeters, 2500);
 
-  // Restoranların diğer kategorileri ezmemesi için 2 paralel nearbySearch çağrısı:
-  // 1) Kafe, Park, Kütüphane, Müze, Spor, Tarihi Yer
-  // 2) Market, Fırın, Restoran
-  const leisureUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(
-    apiKey
-  )}&lat=${lat}&lon=${lon}&radius=${nearMeters}&limit=40&language=tr-TR&categorySet=9376,9362,9913,7317,7320,7376`;
+  // 1) Tüm yarıçap boyunca popülerlik/ilgililik (score) sıralı categorySearch çağrıları
+  const categoryQueries: Array<{ cat: string; radius: number; limit: number }> = [
+    { cat: 'restaurant', radius: Math.min(maxMeters, 30000), limit: 30 },
+    { cat: 'cafe', radius: Math.min(maxMeters, 25000), limit: 25 },
+    { cat: 'park', radius: Math.min(maxMeters, 40000), limit: 20 },
+    { cat: 'tourist attraction', radius: Math.min(maxMeters, 50000), limit: 20 },
+    { cat: 'library', radius: Math.min(maxMeters, 25000), limit: 12 },
+    { cat: 'bookshop', radius: Math.min(maxMeters, 25000), limit: 12 },
+  ];
 
-  const foodShopUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(
+  // 2) Yakın yürüme çevresi (market, fırın, yakın kafe ve parklar)
+  const nearUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(
     apiKey
-  )}&lat=${lat}&lon=${lon}&radius=${nearMeters}&limit=30&language=tr-TR&categorySet=7332,9361002,7315`;
+  )}&lat=${lat}&lon=${lon}&radius=${nearMeters}&limit=25&language=tr-TR&categorySet=7332,9361002,9376,9362`;
 
   let authErrorStatus = 0;
   const collected: UnifiedPlace[] = [];
@@ -375,8 +382,28 @@ async function fetchTomTomPlaces(
     const poiTerms = customQuery
       ? [customQuery]
       : radiusKm >= 4
-      ? ['gölü', 'tabiat parkı', 'şelale', 'kalesi', 'plajı', 'kitabevi']
-      : ['kitabevi', 'fırın'];
+      ? ['gölü', 'tabiat parkı', 'şelale', 'kalesi', 'köfte', 'kahvaltı']
+      : ['fırın', 'kahvaltı'];
+
+    const catPromises = categoryQueries.map(async (cq) => {
+      const url = `https://api.tomtom.com/search/2/categorySearch/${encodeURIComponent(
+        cq.cat
+      )}.json?key=${encodeURIComponent(apiKey)}&lat=${lat}&lon=${lon}&radius=${
+        cq.radius
+      }&limit=${cq.limit}&language=tr-TR&countrySet=TR`;
+      try {
+        const res = await fetchTimeout(url, {}, 6500);
+        if (res.status === 401 || res.status === 403) {
+          authErrorStatus = res.status;
+          return [];
+        }
+        if (!res.ok) return [];
+        const data = (await res.json()) as { results?: TomTomPoiResult[] };
+        return parseTomTomResults(data.results ?? [], lat, lon, maxMeters);
+      } catch {
+        return [];
+      }
+    });
 
     const poiPromises = poiTerms.map(async (term) => {
       const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(
@@ -384,7 +411,7 @@ async function fetchTomTomPlaces(
       )}.json?key=${encodeURIComponent(apiKey)}&lat=${lat}&lon=${lon}&radius=${Math.min(
         maxMeters,
         100000
-      )}&limit=10&language=tr-TR&countrySet=TR`;
+      )}&limit=15&language=tr-TR&countrySet=TR`;
       try {
         const res = await fetchTimeout(poiUrl, {}, 6500);
         if (res.status === 401 || res.status === 403) {
@@ -399,26 +426,22 @@ async function fetchTomTomPlaces(
       }
     });
 
-    const [leisureRes, foodRes, ...poiBatches] = await Promise.all([
-      fetchTimeout(leisureUrl, {}, 6500),
-      fetchTimeout(foodShopUrl, {}, 6500),
+    const [nearRes, ...otherBatches] = await Promise.all([
+      fetchTimeout(nearUrl, {}, 6500),
+      ...catPromises,
       ...poiPromises,
     ]);
 
-    if (leisureRes.status === 401 || leisureRes.status === 403) {
-      return { ok: false, status: leisureRes.status, places: [] };
+    if (nearRes.status === 401 || nearRes.status === 403) {
+      return { ok: false, status: nearRes.status, places: [] };
     }
 
-    if (leisureRes.ok) {
-      const lData = (await leisureRes.json()) as { results?: TomTomPoiResult[] };
-      collected.push(...parseTomTomResults(lData.results ?? [], lat, lon, maxMeters));
-    }
-    if (foodRes.ok) {
-      const fData = (await foodRes.json()) as { results?: TomTomPoiResult[] };
-      collected.push(...parseTomTomResults(fData.results ?? [], lat, lon, maxMeters));
+    if (nearRes.ok) {
+      const nData = (await nearRes.json()) as { results?: TomTomPoiResult[] };
+      collected.push(...parseTomTomResults(nData.results ?? [], lat, lon, maxMeters));
     }
 
-    for (const batch of poiBatches) {
+    for (const batch of otherBatches) {
       collected.push(...batch);
     }
 
@@ -563,7 +586,7 @@ async function fetchWikiGeoPlaces(
   }
 }
 
-function balanceByCategory(all: UnifiedPlace[], maxTotal = 70): UnifiedPlace[] {
+function balanceByCategory(all: UnifiedPlace[], maxTotal = 80): UnifiedPlace[] {
   const byCat = new Map<string, UnifiedPlace[]>();
   const seen = new Set<string>();
 
@@ -576,8 +599,27 @@ function balanceByCategory(all: UnifiedPlace[], maxTotal = 70): UnifiedPlace[] {
     byCat.set(p.category, list);
   }
 
-  for (const [, list] of byCat) {
-    list.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  // Her kategoride hem en yüksek skorlu (öne çıkan 1–15+ km) hem en yakın mekanları harmanla
+  for (const [cat, list] of byCat) {
+    const byScore = [...list].sort(
+      (a, b) => (b.score ?? 0) - (a.score ?? 0) || a.distanceMeters - b.distanceMeters
+    );
+    const byDist = [...list].sort((a, b) => a.distanceMeters - b.distanceMeters);
+    const merged: UnifiedPlace[] = [];
+    const usedIds = new Set<string>();
+    for (let i = 0; i < list.length; i++) {
+      const sPick = byScore[i];
+      if (sPick && !usedIds.has(sPick.id)) {
+        merged.push(sPick);
+        usedIds.add(sPick.id);
+      }
+      const dPick = byDist[i];
+      if (dPick && !usedIds.has(dPick.id)) {
+        merged.push(dPick);
+        usedIds.add(dPick.id);
+      }
+    }
+    byCat.set(cat, merged);
   }
 
   const result: UnifiedPlace[] = [];
@@ -596,7 +638,6 @@ function balanceByCategory(all: UnifiedPlace[], maxTotal = 70): UnifiedPlace[] {
     round += 1;
   }
 
-  result.sort((a, b) => a.distanceMeters - b.distanceMeters);
   return result;
 }
 
@@ -637,7 +678,7 @@ export default async function handler(req: any, res: any) {
       res.status(200).json({
         source: 'tomtom',
         tomtomEnabled: true,
-        places: balanceByCategory([...ttRes.places, ...gemPlaces], 70),
+        places: balanceByCategory([...ttRes.places, ...gemPlaces], 80),
       });
       return;
     }
