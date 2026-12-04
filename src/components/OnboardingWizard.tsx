@@ -1,17 +1,32 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Clock,
+  Compass,
   Gift,
+  MapPin,
   Plus,
+  Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import {
+  computeFreeWindows,
+  getDefaultFixedBlocks,
+} from '../engine/scheduleBuilder';
+import {
+  POPULAR_TR_LOCATIONS,
+  reverseGeocode,
+  searchLocation,
+} from '../services/liveDiscovery';
 import type {
   EnergyProfile,
+  FixedBlock,
   HabitTarget,
   InterestArea,
+  LocationProfile,
   PrimaryLocation,
   RewardItem,
   RiskWindow,
@@ -81,7 +96,7 @@ const HABIT_PRESETS = [
   'Gece aşırı sosyal medya / kısa video kaydırma',
   'Geç saatlerde kontrolsüz abur cubur yeme',
   'Stres anında aşırı oyun / ekran kaçışı',
-  'Erteleme ve plansız dijital tüketim',
+  'Boş zamanlarda plansız ekran tüketimi',
 ];
 
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
@@ -94,11 +109,89 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [profile, setProfile] = useState<UserProfile>(initialProfile);
   const [habit, setHabit] = useState<HabitTarget>(initialHabit);
   const [rewards, setRewards] = useState<RewardItem[]>(initialRewards);
+
+  // Sabit blok ekleme state'i
+  const [blockTitle, setBlockTitle] = useState('');
+  const [blockStart, setBlockStart] = useState('19:00');
+  const [blockEnd, setBlockEnd] = useState('20:00');
+
+  // Konum arama state'i
+  const [locQuery, setLocQuery] = useState('');
+  const [locResults, setLocResults] = useState<LocationProfile[]>([]);
+  const [locSearching, setLocSearching] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+
+  // Ödül ekleme state'i
   const [newRewardTitle, setNewRewardTitle] = useState('');
   const [newRewardType, setNewRewardType] = useState<'Ara Ödül' | 'Ana Ödül'>('Ara Ödül');
 
   const toggleItem = <T,>(list: T[], item: T): T[] =>
     list.includes(item) ? list.filter((i) => i !== item) : [...list, item];
+
+  const freeSummary = useMemo(
+    () =>
+      computeFreeWindows(profile.wakeTime, profile.sleepTime, profile.fixedBlocks),
+    [profile.wakeTime, profile.sleepTime, profile.fixedBlocks]
+  );
+
+  const freeHours = Math.floor(freeSummary.totalFreeMinutes / 60);
+  const freeMins = freeSummary.totalFreeMinutes % 60;
+
+  const handleWorkStatusSelect = (status: WorkStatus) => {
+    setProfile((prev) => ({
+      ...prev,
+      workStatus: status,
+      fixedBlocks: getDefaultFixedBlocks(status),
+    }));
+  };
+
+  const handleAddFixedBlock = () => {
+    const trimmed = blockTitle.trim();
+    if (!trimmed) return;
+    const newBlock: FixedBlock = {
+      id: `fix-${Date.now()}`,
+      title: trimmed,
+      startTime: blockStart,
+      endTime: blockEnd,
+      type: 'other',
+    };
+    setProfile((prev) => ({
+      ...prev,
+      fixedBlocks: [...prev.fixedBlocks, newBlock],
+    }));
+    setBlockTitle('');
+  };
+
+  const handleSearchLocation = async () => {
+    if (locQuery.trim().length < 2) return;
+    setLocSearching(true);
+    const res = await searchLocation(locQuery);
+    setLocResults(res);
+    setLocSearching(false);
+  };
+
+  const handleUseGps = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus('Tarayıcı konum iznini desteklemiyor; aşağıdan şehir seçebilirsin.');
+      return;
+    }
+    setGpsStatus('Konum alınıyor...');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        const label = await reverseGeocode(latitude, longitude);
+        setProfile((prev) => ({
+          ...prev,
+          location: { cityLabel: label, lat: latitude, lon: longitude },
+        }));
+        setGpsStatus(`Konum ayarlandı: ${label}`);
+      },
+      () => {
+        setGpsStatus('Konum izni alınamadı; aşağıdan şehir/ilçe arayabilirsin.');
+      },
+      { timeout: 8000 }
+    );
+  };
 
   const handleAddReward = () => {
     const trimmed = newRewardTitle.trim();
@@ -122,12 +215,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     <div
       className="container"
       style={{
-        maxWidth: 740,
-        paddingTop: 36,
+        maxWidth: 780,
+        paddingTop: 32,
         paddingBottom: 60,
       }}
     >
-      <div style={{ marginBottom: 24 }}>
+      <div style={{ marginBottom: 22 }}>
         <div
           style={{
             display: 'flex',
@@ -138,7 +231,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         >
           <span className="badge badge-accent">Adım {step} / 5</span>
           <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-            Yargısız & Bilimsel Kurulum
+            Tam Gün Boş Zaman & Yaşam Mimarisi Kurulumu
           </span>
         </div>
         <div className="progress-track">
@@ -150,12 +243,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         {step === 1 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <h2 style={{ fontSize: '1.4rem', marginBottom: 6 }}>
-                1. Hedef Alışkanlık Tanımı
+              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
+                1. Hedef Alışkanlık & Tetikleyiciler
               </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.93rem' }}>
-                Bırakmak veya azaltmak istediğin yüksek uyaranlı davranış nedir?
-                Bunu sadece yasaklamak yerine sağlıklı bir alternatifle yer değiştireceğiz.
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+                Azaltmak istediğin davranışı ve seni en çok neyin tetiklediğini belirle;
+                ardından günündeki tüm boş zamanı buna göre yeniden tasarlayacağız.
               </p>
             </div>
 
@@ -175,154 +268,27 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 type="text"
                 value={habit.habitName}
                 onChange={(e) => setHabit({ ...habit, habitName: e.target.value })}
-                placeholder="Örn: Gece yatakta saatlerce telefon kaydırma"
+                placeholder="Örn: Boş zamanlarımda amaçsızca video/sosyal medya kaydırmak"
                 style={{ width: '100%' }}
               />
-            </div>
-
-            <div>
-              <p
-                style={{
-                  fontSize: '0.82rem',
-                  color: 'var(--text-muted)',
-                  marginBottom: 8,
-                }}
-              >
-                Hızlı örnek seçebilirsin:
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                 {HABIT_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     className={`chip ${habit.habitName === preset ? 'selected' : ''}`}
                     onClick={() => setHabit({ ...habit, habitName: preset })}
+                    style={{ fontSize: '0.82rem', padding: '7px 12px' }}
                   >
                     {preset}
                   </button>
                 ))}
               </div>
             </div>
-          </div>
-        )}
-
-        {step === 2 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <div>
-              <h2 style={{ fontSize: '1.4rem', marginBottom: 6 }}>
-                2. Günlük Yaşam Rutini
-              </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.93rem' }}>
-                Görevlerini uyanma, çalışma ve uyku saatlerine göre zaman bloklarına yerleştireceğiz.
-              </p>
-            </div>
 
             <div>
               <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Çalışma / Okul Durumu
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {WORK_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className={`chip ${profile.workStatus === opt.value ? 'selected' : ''}`}
-                    onClick={() => setProfile({ ...profile, workStatus: opt.value })}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                gap: 14,
-              }}
-            >
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 6 }}>
-                  Uyanma Saati
-                </label>
-                <input
-                  type="time"
-                  value={profile.wakeTime}
-                  onChange={(e) => setProfile({ ...profile, wakeTime: e.target.value })}
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 6 }}>
-                  Uyuma Saati
-                </label>
-                <input
-                  type="time"
-                  value={profile.sleepTime}
-                  onChange={(e) => setProfile({ ...profile, sleepTime: e.target.value })}
-                  style={{ width: '100%' }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Vaktinin çoğunu nerede geçiriyorsun?
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {LOCATION_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className={`chip ${profile.primaryLocation === opt.value ? 'selected' : ''}`}
-                    onClick={() => setProfile({ ...profile, primaryLocation: opt.value })}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {step === 3 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <div>
-              <h2 style={{ fontSize: '1.4rem', marginBottom: 6 }}>
-                3. Tetikleyici ve Risk Analizi
-              </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.93rem' }}>
-                İstek (craving) dalgalarının ne zaman ve hangi duyguyla geldiğini bilmek koruyucu planı güçlendirir.
-              </p>
-            </div>
-
-            <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                En çok hangi zaman diliminde zorlanıyorsun?
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {RISK_WINDOWS.map((w) => (
-                  <button
-                    key={w.value}
-                    type="button"
-                    className={`chip ${profile.highRiskWindows.includes(w.value) ? 'selected' : ''}`}
-                    onClick={() =>
-                      setProfile({
-                        ...profile,
-                        highRiskWindows: toggleItem(profile.highRiskWindows, w.value),
-                      })
-                    }
-                  >
-                    {w.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                En sık hangi duygu durumu tetikliyor?
+                En sık hangi duygu tetikliyor?
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {EMOTIONS.map((em) => (
@@ -345,9 +311,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
             <div>
               <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Tetiklenmenin gerçekleştiği temel ortam / cihaz
+                Tetiklenmenin gerçekleştiği temel ortam / zaman
               </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
                 {ENVIRONMENTS.map((env) => (
                   <button
                     key={env}
@@ -364,24 +330,368 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </button>
                 ))}
               </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {RISK_WINDOWS.map((w) => (
+                  <button
+                    key={w.value}
+                    type="button"
+                    className={`chip ${profile.highRiskWindows.includes(w.value) ? 'selected' : ''}`}
+                    onClick={() =>
+                      setProfile({
+                        ...profile,
+                        highRiskWindows: toggleItem(profile.highRiskWindows, w.value),
+                      })
+                    }
+                    style={{ fontSize: '0.82rem', padding: '7px 12px' }}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
+                  2. Uyku & Sabit Zaman Blokları
+                </h2>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+                  Sabit iş, okul veya yol saatlerini çıkar; kalan tüm boş zamanını tek tek planlayalım.
+                </p>
+              </div>
+              <div className="badge badge-emerald" style={{ padding: '8px 12px', fontSize: '0.84rem' }}>
+                <Clock size={15} />
+                Net Boş Zaman: {freeHours} sa {freeMins} dk
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                gap: 12,
+              }}
+            >
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 6 }}>
+                  Uyanma Saati
+                </label>
+                <input
+                  type="time"
+                  value={profile.wakeTime}
+                  onChange={(e) => setProfile({ ...profile, wakeTime: e.target.value })}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 6 }}>
+                  Uyuma Saati
+                </label>
+                <input
+                  type="time"
+                  value={profile.sleepTime}
+                  onChange={(e) => setProfile({ ...profile, sleepTime: e.target.value })}
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+                Günlük Sabit Program Şablonu (seçince saatler otomatik dolar)
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {WORK_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`chip ${profile.workStatus === opt.value ? 'selected' : ''}`}
+                    onClick={() => handleWorkStatusSelect(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+                Sabit Meşguliyetlerin ({profile.fixedBlocks.length} blok)
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
+                {profile.fixedBlocks.length === 0 ? (
+                  <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    Sabit blok yok — uyanma ile uyuma arasındaki tüm gün planlanacak!
+                  </p>
+                ) : (
+                  profile.fixedBlocks.map((b) => (
+                    <div
+                      key={b.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        backgroundColor: 'var(--bg-elevated)',
+                        border: '1px solid var(--border)',
+                        gap: 10,
+                      }}
+                    >
+                      <div>
+                        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{b.title}</span>
+                        <span style={{ marginLeft: 10, fontSize: '0.82rem', color: 'var(--accent-primary)' }}>
+                          {b.startTime} – {b.endTime}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() =>
+                          setProfile((prev) => ({
+                            ...prev,
+                            fixedBlocks: prev.fixedBlocks.filter((item) => item.id !== b.id),
+                          }))
+                        }
+                        style={{ padding: 6 }}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  value={blockTitle}
+                  onChange={(e) => setBlockTitle(e.target.value)}
+                  placeholder="Yeni sabit blok (ör. Akşam Kursu / Spor)"
+                  style={{ flex: 1, minWidth: 180 }}
+                />
+                <input
+                  type="time"
+                  value={blockStart}
+                  onChange={(e) => setBlockStart(e.target.value)}
+                />
+                <input
+                  type="time"
+                  value={blockEnd}
+                  onChange={(e) => setBlockEnd(e.target.value)}
+                />
+                <button type="button" className="btn btn-secondary" onClick={handleAddFixedBlock}>
+                  <Plus size={15} /> Ekle
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div>
+              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
+                3. Konum & Çevresel Keşif
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+                Yaşadığın semt/şehirdeki gerçek parkları, kütüphaneleri, kafeleri, müzeleri ve anlık hava durumunu çekip boş saatlerine yerleştireceğiz.
+              </p>
+            </div>
+
+            <div
+              style={{
+                padding: '12px 16px',
+                borderRadius: 12,
+                backgroundColor: 'var(--accent-soft)',
+                border: '1px solid var(--accent-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <MapPin size={18} color="var(--accent-primary)" />
+                <div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    Seçili Konum
+                  </div>
+                  <div style={{ fontWeight: 700 }}>{profile.location.cityLabel}</div>
+                </div>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={handleUseGps}>
+                <Compass size={16} />
+                Konumumu Bul (GPS)
+              </button>
+            </div>
+
+            {gpsStatus && (
+              <p style={{ fontSize: '0.82rem', color: 'var(--amber)' }}>{gpsStatus}</p>
+            )}
+
+            <div>
+              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+                Şehir veya İlçe Ara
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type="text"
+                  value={locQuery}
+                  onChange={(e) => setLocQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSearchLocation()}
+                  placeholder="Örn: Üsküdar, Kızılay, Alsancak, Eskişehir..."
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleSearchLocation}
+                  disabled={locSearching}
+                >
+                  <Search size={15} />
+                  {locSearching ? 'Aranıyor...' : 'Ara'}
+                </button>
+              </div>
+
+              {locResults.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+                  {locResults.map((res, i) => (
+                    <button
+                      key={`${res.lat}-${i}`}
+                      type="button"
+                      className="chip"
+                      onClick={() => {
+                        setProfile((prev) => ({ ...prev, location: res }));
+                        setLocResults([]);
+                      }}
+                      style={{ justifyContent: 'flex-start' }}
+                    >
+                      <MapPin size={14} /> {res.cityLabel}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+                Hızlı Şehir Seçimi
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {POPULAR_TR_LOCATIONS.map((loc) => (
+                  <button
+                    key={loc.cityLabel}
+                    type="button"
+                    className={`chip ${
+                      profile.location.cityLabel === loc.cityLabel ? 'selected' : ''
+                    }`}
+                    onClick={() => setProfile((prev) => ({ ...prev, location: loc }))}
+                  >
+                    {loc.cityLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+                Boş zamanlarının çoğunu nerede geçiriyorsun?
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {LOCATION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`chip ${profile.primaryLocation === opt.value ? 'selected' : ''}`}
+                    onClick={() => setProfile({ ...profile, primaryLocation: opt.value })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
 
         {step === 4 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <h2 style={{ fontSize: '1.4rem', marginBottom: 6 }}>
-                4. İlgi Alanları ve Enerji Profili
+              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
+                4. Temel Öz-Bakım, İlgi Alanları & Enerji
               </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.93rem' }}>
-                Eski alışkanlığın bıraktığı boşluğu senin gerçekten keyif alacağın doğal aktivitelerle dolduralım.
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+                Yemek saatleri, uyku hazırlığı ve seni besleyen alanları ekleyelim.
               </p>
             </div>
 
+            <button
+              type="button"
+              onClick={() =>
+                setProfile((prev) => ({
+                  ...prev,
+                  includeMealsAndBasics: !prev.includeMealsAndBasics,
+                }))
+              }
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '14px 16px',
+                borderRadius: 12,
+                backgroundColor: profile.includeMealsAndBasics
+                  ? 'var(--accent-soft)'
+                  : 'var(--bg-elevated)',
+                border: `1px solid ${
+                  profile.includeMealsAndBasics ? 'var(--accent-primary)' : 'var(--border)'
+                }`,
+                textAlign: 'left',
+              }}
+            >
+              <div
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 6,
+                  backgroundColor: profile.includeMealsAndBasics
+                    ? 'var(--accent-primary)'
+                    : 'transparent',
+                  border: '2px solid var(--accent-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--accent-text)',
+                  flexShrink: 0,
+                }}
+              >
+                {profile.includeMealsAndBasics && <Check size={14} />}
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.93rem' }}>
+                  Kahvaltı, Öğle/Akşam Yemeği ve Uyku Hazırlığını Planıma Dahil Et
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  Her öğün bloğunda pratik yemek fikri de otomatik önerilir; temel öz-bakım atlanmaz.
+                </div>
+              </div>
+            </button>
+
             <div>
               <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Denemek veya sürdürmek istediğin sağlıklı aktiviteler
+                Öncelik vermek istediğin alanlar (sistem yine de sürpriz fikirler sunacak)
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {INTERESTS.map((item) => (
@@ -431,12 +741,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         {step === 5 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <h2 style={{ fontSize: '1.4rem', marginBottom: 6 }}>
+              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
                 5. Ödül Kataloğu Kurulumu
               </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.93rem' }}>
-                Olumlu pekiştirme için görevlerin sadece <strong>%55'ini</strong> tamamlaman yeterli.
-                Kendine gerçek hayattan keyifli ara ve ana ödüller tanımla.
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+                Planlanan blokların sadece <strong>%55'ini</strong> tamamlaman ödül kilidini açmak için yeterli.
               </p>
             </div>
 
@@ -507,6 +816,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             marginTop: 28,
             paddingTop: 18,
             borderTop: '1px solid var(--border)',
+            flexWrap: 'wrap',
+            gap: 10,
           }}
         >
           {step > 1 ? (
@@ -521,7 +832,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               onClick={() => onComplete(profile, habit, rewards)}
             >
               <Sparkles size={16} />
-              Varsayılan Planla Hızlı Başla
+              Varsayılanlarla Hızlı Başla
             </button>
           )}
 
@@ -537,7 +848,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               onClick={() => onComplete(profile, habit, rewards)}
             >
               <Check size={16} />
-              Kişisel Planımı Oluştur
+              Tam Gün Planımı Oluştur
             </button>
           )}
         </div>

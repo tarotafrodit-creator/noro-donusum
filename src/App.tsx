@@ -1,35 +1,60 @@
-import { useEffect, useState } from 'react';
-import { Brain, Calendar, Gift } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Brain, Calendar, Compass, Gift } from 'lucide-react';
 import type {
   AppState,
   CravingLog,
+  FixedBlock,
   HabitTarget,
   RewardItem,
-  TaskCategory,
-  TimeBlock,
+  ScheduleBlock,
   TriggerEmotion,
   UserProfile,
 } from './types';
 import {
   createInitialAppState,
-  generateDailyTasks,
   getPhaseForDay,
   getTodayKey,
 } from './engine/personalization';
+import {
+  buildFullDaySchedule,
+  getAlternativeForBlock,
+  minutesToTime,
+  timeToMinutes,
+} from './engine/scheduleBuilder';
+import {
+  fetchLiveTVShows,
+  fetchNearbyPlaces,
+  fetchWeather,
+  fetchWikipediaTopics,
+} from './services/liveDiscovery';
 import { Header } from './components/Header';
 import { OnboardingWizard } from './components/OnboardingWizard';
-import { DailyPlanView } from './components/DailyPlanView';
+import { DailyScheduleView } from './components/DailyScheduleView';
+import {
+  DiscoveryExplorer,
+  type ExplorerAddPayload,
+} from './components/DiscoveryExplorer';
 import { RewardsPanel } from './components/RewardsPanel';
 import { NeuroDashboard } from './components/NeuroDashboard';
 import { CrisisModal } from './components/CrisisModal';
 
-const STORAGE_KEY = 'noro_donusum_state_v1';
+const STORAGE_KEY = 'noro_donusum_state_v2';
 
 function loadState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialAppState();
-    return JSON.parse(raw) as AppState;
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    const base = createInitialAppState();
+    if (!parsed || parsed.storageVersion !== 2) return base;
+    return {
+      ...base,
+      ...parsed,
+      profile: {
+        ...base.profile,
+        ...(parsed.profile ?? {}),
+      },
+    };
   } catch {
     return createInitialAppState();
   }
@@ -37,9 +62,11 @@ function loadState(): AppState {
 
 export function App() {
   const [state, setState] = useState<AppState>(loadState);
-  const [activeTab, setActiveTab] = useState<'plan' | 'neuro'>('plan');
+  const [activeTab, setActiveTab] = useState<'plan' | 'explore' | 'neuro'>('plan');
   const [crisisOpen, setCrisisOpen] = useState(false);
+  const [loadingLive, setLoadingLive] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const swapCountRef = useRef(1);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
@@ -52,8 +79,64 @@ export function App() {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 3600);
   };
+
+  const refreshLiveSources = useCallback(
+    async (
+      targetProfile?: UserProfile,
+      targetHabit?: HabitTarget,
+      rebuildSchedule = true
+    ) => {
+      const activeProfile = targetProfile ?? state.profile;
+      const activeHabit = targetHabit ?? state.habitTarget;
+      const { lat, lon } = activeProfile.location;
+
+      setLoadingLive(true);
+      try {
+        const [weather, nearbyPlaces, wikiTopics, liveShows] = await Promise.all([
+          fetchWeather(lat, lon),
+          fetchNearbyPlaces(lat, lon),
+          fetchWikipediaTopics(6),
+          fetchLiveTVShows(),
+        ]);
+
+        setState((prev) => {
+          const nextSchedule = rebuildSchedule
+            ? buildFullDaySchedule({
+                profile: activeProfile,
+                habitTarget: activeHabit,
+                weather,
+                nearbyPlaces,
+                wikiTopics,
+                liveShows,
+                seedOffset: prev.metrics.cleanDays,
+              })
+            : prev.schedule;
+
+          return {
+            ...prev,
+            weather,
+            nearbyPlaces,
+            wikiTopics,
+            liveShows,
+            schedule: nextSchedule,
+          };
+        });
+      } finally {
+        setLoadingLive(false);
+      }
+    },
+    [state.profile, state.habitTarget]
+  );
+
+  // İlk açılışta (eğer onboarded ise ve canlı veri yoksa) canlı kaynakları çek
+  useEffect(() => {
+    if (state.onboarded && state.nearbyPlaces.length === 0 && !state.weather) {
+      void refreshLiveSources(state.profile, state.habitTarget, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const toggleTheme = () => {
     setState((prev) => ({
@@ -67,95 +150,238 @@ export function App() {
     habitTarget: HabitTarget,
     rewards: RewardItem[]
   ) => {
-    const tasks = generateDailyTasks(profile, habitTarget);
+    const initialSchedule = buildFullDaySchedule({
+      profile,
+      habitTarget,
+      weather: state.weather,
+      nearbyPlaces: state.nearbyPlaces,
+      wikiTopics: state.wikiTopics,
+      liveShows: state.liveShows,
+      seedOffset: state.metrics.cleanDays,
+    });
+
+    const actionableCount = initialSchedule.filter((b) => b.points > 0).length;
+
     setState((prev) => ({
       ...prev,
       onboarded: true,
       profile,
       habitTarget,
       rewards,
-      dailyTasks: tasks,
+      schedule: initialSchedule,
       metrics: {
         ...prev.metrics,
-        totalTasksAssigned: Math.max(prev.metrics.totalTasksAssigned, tasks.length),
+        totalTasksAssigned: Math.max(prev.metrics.totalTasksAssigned, actionableCount),
       },
       lastTaskDate: getTodayKey(),
     }));
-    showToast('Kişiselleştirilmiş Nöro-Dönüşüm planın hazır!');
+
+    showToast('Boş zamanların hesaplandı ve tam gün planın kuruldu! Çevre mekanları çekiliyor...');
+    void refreshLiveSources(profile, habitTarget, true);
   };
 
-  const handleToggleTask = (taskId: string) => {
+  const handleToggleBlock = (blockId: string) => {
     setState((prev) => {
-      const target = prev.dailyTasks.find((t) => t.id === taskId);
-      if (!target) return prev;
+      const target = prev.schedule.find((b) => b.id === blockId);
+      if (!target || target.points === 0) return prev;
       const nowCompleted = !target.completed;
       const deltaPoints = nowCompleted ? target.points : -target.points;
       const deltaTasks = nowCompleted ? 1 : -1;
 
-      const updatedTasks = prev.dailyTasks.map((t) =>
-        t.id === taskId ? { ...t, completed: nowCompleted } : t
-      );
-
-      const newTotalPoints = Math.max(0, prev.metrics.totalPointsEarned + deltaPoints);
-
       return {
         ...prev,
-        dailyTasks: updatedTasks,
+        schedule: prev.schedule.map((b) =>
+          b.id === blockId ? { ...b, completed: nowCompleted } : b
+        ),
         metrics: {
           ...prev.metrics,
-          totalPointsEarned: newTotalPoints,
+          totalPointsEarned: Math.max(0, prev.metrics.totalPointsEarned + deltaPoints),
           totalCompletedTasks: Math.max(0, prev.metrics.totalCompletedTasks + deltaTasks),
         },
       };
     });
   };
 
-  const handleAddTask = (
+  const handleSwapBlock = (blockId: string) => {
+    swapCountRef.current += 1;
+    const attempt = swapCountRef.current;
+
+    setState((prev) => {
+      const updated = prev.schedule.map((b) => {
+        if (b.id !== blockId) return b;
+        return getAlternativeForBlock(
+          b,
+          {
+            profile: prev.profile,
+            habitTarget: prev.habitTarget,
+            weather: prev.weather,
+            nearbyPlaces: prev.nearbyPlaces,
+            wikiTopics: prev.wikiTopics,
+            liveShows: prev.liveShows,
+          },
+          attempt
+        );
+      });
+      return { ...prev, schedule: updated };
+    });
+    showToast('Bu saat dilimi için yeni bir öneri getirildi.');
+  };
+
+  const handleRegenerateAll = () => {
+    swapCountRef.current += 3;
+    const seed = swapCountRef.current;
+
+    setState((prev) => {
+      const nextSchedule = buildFullDaySchedule({
+        profile: prev.profile,
+        habitTarget: prev.habitTarget,
+        weather: prev.weather,
+        nearbyPlaces: prev.nearbyPlaces,
+        wikiTopics: prev.wikiTopics,
+        liveShows: prev.liveShows,
+        seedOffset: seed,
+      });
+      return { ...prev, schedule: nextSchedule };
+    });
+    showToast('Boş saatlerin yeni fikirlerle baştan planlandı!');
+  };
+
+  const handleUpdateFixedBlocks = (blocks: FixedBlock[]) => {
+    setState((prev) => {
+      const updatedProfile: UserProfile = { ...prev.profile, fixedBlocks: blocks };
+      const nextSchedule = buildFullDaySchedule({
+        profile: updatedProfile,
+        habitTarget: prev.habitTarget,
+        weather: prev.weather,
+        nearbyPlaces: prev.nearbyPlaces,
+        wikiTopics: prev.wikiTopics,
+        liveShows: prev.liveShows,
+        seedOffset: prev.metrics.cleanDays,
+      });
+      return {
+        ...prev,
+        profile: updatedProfile,
+        schedule: nextSchedule,
+      };
+    });
+    showToast('Sabit saatlerin güncellendi ve boş zamanlar yeniden dağıtıldı.');
+  };
+
+  const handleAddCustomBlock = (
     title: string,
-    points: 1 | 2 | 3,
-    timeBlock: TimeBlock,
-    category: TaskCategory
+    startTime: string,
+    endTime: string,
+    points: 1 | 2 | 3
   ) => {
+    const startMin = timeToMinutes(startTime);
+    let endMin = timeToMinutes(endTime);
+    if (endMin <= startMin) endMin += 30;
+
+    const newBlock: ScheduleBlock = {
+      id: `custom-${Date.now()}`,
+      startTime,
+      endTime: minutesToTime(endMin),
+      durationMinutes: endMin - startMin,
+      kind: 'planned',
+      domain: 'creative',
+      title,
+      description: 'Senin tarafından eklenen özel aktivite bloğu.',
+      points,
+      completed: false,
+      sourceTag: 'Özel Blok',
+    };
+
     setState((prev) => ({
       ...prev,
-      dailyTasks: [
-        ...prev.dailyTasks,
-        {
-          id: `custom-${Date.now()}`,
-          title,
-          description: 'Kullanıcı tarafından eklenen özel sağlıklı alternatif görev.',
-          category,
-          timeBlock,
-          suggestedTime: 'Esnek',
-          points,
-          completed: false,
-        },
-      ],
+      schedule: [...prev.schedule, newBlock].sort(
+        (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)
+      ),
       metrics: {
         ...prev.metrics,
         totalTasksAssigned: prev.metrics.totalTasksAssigned + 1,
       },
     }));
-    showToast('Yeni görev gününe eklendi.');
+    showToast('Özel blok zaman çizelgene eklendi.');
+  };
+
+  const handleAddFromExplorer = (item: ExplorerAddPayload) => {
+    setState((prev) => {
+      // İlk tamamlanmamış 'planned' bloğu bununla değiştir veya yoksa sona ekle
+      const targetIdx = prev.schedule.findIndex(
+        (b) => b.kind === 'planned' && !b.completed
+      );
+
+      if (targetIdx !== -1) {
+        const target = prev.schedule[targetIdx];
+        const nextSchedule = prev.schedule.map((b, idx) =>
+          idx === targetIdx
+            ? {
+                ...b,
+                domain: item.domain,
+                title: item.title,
+                description: item.description,
+                meta: item.meta,
+                externalUrl: item.externalUrl,
+                points: item.points,
+                sourceTag: item.sourceTag,
+              }
+            : b
+        );
+        showToast(`"${item.title}" → ${target.startTime}–${target.endTime} bloğuna yerleştirildi!`);
+        return { ...prev, schedule: nextSchedule };
+      }
+
+      const lastBlock = prev.schedule[prev.schedule.length - 1];
+      const startMin = lastBlock ? timeToMinutes(lastBlock.endTime) : 1200;
+      const newBlock: ScheduleBlock = {
+        id: `exp-${Date.now()}`,
+        startTime: minutesToTime(startMin),
+        endTime: minutesToTime(startMin + item.durationMinutes),
+        durationMinutes: item.durationMinutes,
+        kind: 'planned',
+        domain: item.domain,
+        title: item.title,
+        description: item.description,
+        meta: item.meta,
+        externalUrl: item.externalUrl,
+        points: item.points,
+        completed: false,
+        sourceTag: item.sourceTag,
+      };
+      showToast(`"${item.title}" bugünkü planına eklendi!`);
+      return { ...prev, schedule: [...prev.schedule, newBlock] };
+    });
+    setActiveTab('plan');
   };
 
   const handleStartNewDay = () => {
+    swapCountRef.current += 5;
     setState((prev) => {
       const nextCleanDay = prev.metrics.cleanDays + 1;
-      const newTasks = generateDailyTasks(prev.profile, prev.habitTarget);
+      const nextSchedule = buildFullDaySchedule({
+        profile: prev.profile,
+        habitTarget: prev.habitTarget,
+        weather: prev.weather,
+        nearbyPlaces: prev.nearbyPlaces,
+        wikiTopics: prev.wikiTopics,
+        liveShows: prev.liveShows,
+        seedOffset: nextCleanDay + swapCountRef.current,
+      });
+      const actionableCount = nextSchedule.filter((b) => b.points > 0).length;
+
       return {
         ...prev,
-        dailyTasks: newTasks,
+        schedule: nextSchedule,
         lastTaskDate: getTodayKey(),
         metrics: {
           ...prev.metrics,
           cleanDays: nextCleanDay,
           currentPhase: getPhaseForDay(nextCleanDay),
-          totalTasksAssigned: prev.metrics.totalTasksAssigned + newTasks.length,
+          totalTasksAssigned: prev.metrics.totalTasksAssigned + actionableCount,
         },
       };
     });
-    showToast('Yeni gün başlatıldı! Sinaptik adaptasyonun devam ediyor.');
+    showToast('Yeni gün başlatıldı! Boş zamanların taze fikirlerle dolduruldu.');
   };
 
   const handleRedeemReward = (rewardId: string) => {
@@ -229,10 +455,11 @@ export function App() {
     handleLogCraving(trigger, 'lapse', 'Doğrudan sapma analizi');
   };
 
-  const totalPoints = state.dailyTasks.reduce((s, t) => s + t.points, 0);
-  const earnedToday = state.dailyTasks
-    .filter((t) => t.completed)
-    .reduce((s, t) => s + t.points, 0);
+  const actionable = state.schedule.filter((b) => b.points > 0);
+  const totalPoints = actionable.reduce((s, b) => s + b.points, 0);
+  const earnedToday = actionable
+    .filter((b) => b.completed)
+    .reduce((s, b) => s + b.points, 0);
   const dailyCompletionPct =
     totalPoints > 0 ? Math.round((earnedToday / totalPoints) * 100) : 0;
 
@@ -271,7 +498,14 @@ export function App() {
               onClick={() => setActiveTab('plan')}
             >
               <Calendar size={17} />
-              Günlük Plan & Ödüller
+              Tam Gün Planım
+            </button>
+            <button
+              className={`btn ${activeTab === 'explore' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setActiveTab('explore')}
+            >
+              <Compass size={17} />
+              Keşif Havuzu (Canlı & 110+ Öneri)
             </button>
             <button
               className={`btn ${activeTab === 'neuro' ? 'btn-primary' : 'btn-secondary'}`}
@@ -283,20 +517,20 @@ export function App() {
           </div>
 
           {activeTab === 'plan' ? (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-                gap: 20,
-                alignItems: 'start',
-              }}
-            >
-              <div style={{ gridColumn: 'span 1' }}>
-                <DailyPlanView
-                  tasks={state.dailyTasks}
-                  habitName={state.habitTarget.habitName}
-                  onToggleTask={handleToggleTask}
-                  onAddTask={handleAddTask}
+            <div className="plan-grid">
+              <div>
+                <DailyScheduleView
+                  profile={state.profile}
+                  schedule={state.schedule}
+                  weather={state.weather}
+                  nearbyPlaces={state.nearbyPlaces}
+                  loadingLive={loadingLive}
+                  onToggleBlock={handleToggleBlock}
+                  onSwapBlock={handleSwapBlock}
+                  onRegenerateAll={handleRegenerateAll}
+                  onRefreshLive={() => void refreshLiveSources(state.profile, state.habitTarget, true)}
+                  onUpdateFixedBlocks={handleUpdateFixedBlocks}
+                  onAddCustomBlock={handleAddCustomBlock}
                   onStartNewDay={handleStartNewDay}
                 />
               </div>
@@ -313,19 +547,32 @@ export function App() {
                 <div className="card" style={{ padding: 18 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                     <Gift size={17} color="var(--accent-primary)" />
-                    <h4 style={{ fontSize: '0.95rem' }}>Tetikleyici Özeti</h4>
+                    <h4 style={{ fontSize: '0.95rem' }}>Alışkanlık & Tetikleyici Profili</h4>
                   </div>
                   <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    Odaklandığın duygular:{' '}
+                    Hedef: <strong>{state.habitTarget.habitName}</strong>
+                  </p>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                    Duygular:{' '}
                     <strong>{state.habitTarget.triggerEmotions.join(', ') || 'Belirtilmedi'}</strong>
                   </p>
                   <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Riskli ortamlar:{' '}
+                    Ortamlar:{' '}
                     <strong>{state.habitTarget.triggerEnvironments.join(', ') || 'Belirtilmedi'}</strong>
                   </p>
                 </div>
               </div>
             </div>
+          ) : activeTab === 'explore' ? (
+            <DiscoveryExplorer
+              cityLabel={state.profile.location.cityLabel}
+              nearbyPlaces={state.nearbyPlaces}
+              wikiTopics={state.wikiTopics}
+              liveShows={state.liveShows}
+              loadingLive={loadingLive}
+              onRefreshLive={() => void refreshLiveSources(state.profile, state.habitTarget, false)}
+              onAddToPlan={handleAddFromExplorer}
+            />
           ) : (
             <NeuroDashboard
               metrics={state.metrics}

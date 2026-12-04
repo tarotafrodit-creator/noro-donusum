@@ -1,3 +1,5 @@
+import { POPULAR_TR_LOCATIONS } from '../services/liveDiscovery';
+import { buildFullDaySchedule, getDefaultFixedBlocks } from './scheduleBuilder';
 import type {
   AppState,
   DailyTask,
@@ -317,6 +319,9 @@ export function createInitialAppState(): AppState {
     highRiskWindows: ['late_evening', 'night_bed'],
     interests: ['Spor / Yürüyüş', 'Okuma'],
     energyProfile: 'mental',
+    fixedBlocks: getDefaultFixedBlocks('full_time'),
+    location: POPULAR_TR_LOCATIONS[0],
+    includeMealsAndBasics: true,
   };
 
   const defaultHabit: HabitTarget = {
@@ -355,11 +360,22 @@ export function createInitialAppState(): AppState {
     },
   ];
 
+  const initialSchedule = buildFullDaySchedule({
+    profile: defaultProfile,
+    habitTarget: defaultHabit,
+    weather: null,
+    nearbyPlaces: [],
+    wikiTopics: [],
+    liveShows: [],
+  });
+
+  const actionBlocks = initialSchedule.filter((b) => b.points > 0);
+
   const metrics: NeuroMetrics = {
     startDate: getTodayKey(),
     cleanDays: 1,
     totalCompletedTasks: 0,
-    totalTasksAssigned: 6,
+    totalTasksAssigned: actionBlocks.length,
     crisesSurvived: 0,
     lapsesCount: 0,
     currentPhase: 1,
@@ -367,11 +383,17 @@ export function createInitialAppState(): AppState {
   };
 
   return {
+    storageVersion: 2,
     onboarded: false,
     theme: 'dark',
     profile: defaultProfile,
     habitTarget: defaultHabit,
     dailyTasks: generateDailyTasks(defaultProfile, defaultHabit),
+    schedule: initialSchedule,
+    weather: null,
+    nearbyPlaces: [],
+    wikiTopics: [],
+    liveShows: [],
     rewards: defaultRewards,
     cravingLogs: [],
     metrics,

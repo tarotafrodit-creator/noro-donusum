@@ -44,6 +44,102 @@ export type EnergyProfile = 'physical' | 'mental' | 'balanced';
 export type TaskCategory = 'Fiziksel' | 'Zihinsel' | 'Sosyal' | 'Çevresel';
 export type TimeBlock = 'Sabah Rutini' | 'Gün İçi Geçiş' | 'Yüksek Risk / Akşam';
 
+export interface FixedBlock {
+  id: string;
+  title: string;
+  startTime: string;
+  endTime: string;
+  type: 'work' | 'commute' | 'class' | 'other';
+}
+
+export interface LocationProfile {
+  cityLabel: string;
+  lat: number;
+  lon: number;
+}
+
+export interface WeatherSnapshot {
+  temperature: number;
+  weatherCode: number;
+  description: string;
+  isRainyOrBad: boolean;
+  isDay: boolean;
+  fetchedAt: string;
+}
+
+export type PlaceCategory =
+  | 'Park & Doğa'
+  | 'Kütüphane'
+  | 'Müze & Sanat'
+  | 'Kafe & Mola'
+  | 'Spor & Hareket'
+  | 'Manzara';
+
+export interface NearbyPlace {
+  id: string;
+  name: string;
+  category: PlaceCategory;
+  lat: number;
+  lon: number;
+  distanceMeters: number;
+  isIndoor: boolean;
+}
+
+export type ActivityDomain =
+  | 'essential'
+  | 'outdoor_local'
+  | 'media'
+  | 'unexpected_home'
+  | 'kitchen'
+  | 'creative'
+  | 'body_mind'
+  | 'social'
+  | 'learn_read';
+
+export interface CatalogActivity {
+  id: string;
+  title: string;
+  description: string;
+  domain: ActivityDomain;
+  minMinutes: number;
+  maxMinutes: number;
+  points: 1 | 2 | 3;
+  timePreference?: ('morning' | 'midday' | 'evening' | 'night')[];
+  energyMatch?: ('low' | 'medium' | 'high')[];
+  meta?: string;
+  externalUrl?: string;
+}
+
+export interface ScheduleBlock {
+  id: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  kind: 'fixed' | 'essential' | 'planned';
+  domain: ActivityDomain;
+  title: string;
+  description: string;
+  meta?: string;
+  externalUrl?: string;
+  points: 0 | 1 | 2 | 3;
+  completed: boolean;
+  sourceTag: string;
+}
+
+export interface WikiTopic {
+  title: string;
+  extract: string;
+  url: string;
+}
+
+export interface LiveShow {
+  title: string;
+  genres: string[];
+  runtime: number;
+  rating: number | null;
+  url: string;
+}
+
 export interface UserProfile {
   workStatus: WorkStatus;
   wakeTime: string;
@@ -52,6 +148,9 @@ export interface UserProfile {
   highRiskWindows: RiskWindow[];
   interests: InterestArea[];
   energyProfile: EnergyProfile;
+  fixedBlocks: FixedBlock[];
+  location: LocationProfile;
+  includeMealsAndBasics: boolean;
 }
 
 export interface HabitTarget {
@@ -76,7 +175,7 @@ export interface RewardItem {
   title: string;
   type: 'Ara Ödül' | 'Ana Ödül';
   requiredPoints: number;
-  requiredCompletionRate: number; // örn: 55 (%)
+  requiredCompletionRate: number;
   unlocked: boolean;
   redeemed: boolean;
 }
@@ -101,11 +200,17 @@ export interface NeuroMetrics {
 }
 
 export interface AppState {
+  storageVersion: number;
   onboarded: boolean;
   theme: ThemeMode;
   profile: UserProfile;
   habitTarget: HabitTarget;
   dailyTasks: DailyTask[];
+  schedule: ScheduleBlock[];
+  weather: WeatherSnapshot | null;
+  nearbyPlaces: NearbyPlace[];
+  wikiTopics: WikiTopic[];
+  liveShows: LiveShow[];
   rewards: RewardItem[];
   cravingLogs: CravingLog[];
   metrics: NeuroMetrics;
