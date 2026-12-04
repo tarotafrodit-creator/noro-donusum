@@ -387,7 +387,11 @@ async function fetchGooglePlaces(
   if (customQuery) {
     requests = [callGoogleText(apiKey, lat, lon, googleRadius, customQuery)];
   } else if (category === 'lake_beach') {
-    requests = [callGoogleText(apiKey, lat, lon, googleRadius, 'göl baraj gölet şelale plaj')];
+    requests = [
+      callGoogleText(apiKey, lat, lon, googleRadius, 'göl'),
+      callGoogleText(apiKey, lat, lon, googleRadius, 'baraj'),
+      callGoogleText(apiKey, lat, lon, googleRadius, 'şelale'),
+    ];
   } else if (category === 'park') {
     requests = [
       callGoogleText(apiKey, lat, lon, googleRadius, 'park mesire alanı tabiat parkı piknik alanı'),
@@ -437,7 +441,7 @@ async function fetchGooglePlaces(
         'POPULARITY'
       ),
       radiusKm >= 4
-        ? callGoogleText(apiKey, lat, lon, googleRadius, 'göl baraj gölet şelale mesire')
+        ? callGoogleText(apiKey, lat, lon, googleRadius, 'baraj')
         : callGoogleNearby(
             apiKey,
             lat,
