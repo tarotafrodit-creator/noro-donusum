@@ -445,8 +445,7 @@ export async function fetchNearbyPlaces(
   lon: number,
   radiusKm = 15,
   forceRefresh = false,
-  queryFilter = '',
-  tomtomApiKey = ''
+  queryFilter = ''
 ): Promise<{
   places: NearbyPlace[];
   source: 'tomtom' | 'hybrid';
@@ -454,8 +453,7 @@ export async function fetchNearbyPlaces(
   tomtomError?: string;
 }> {
   const clampedKm = Math.max(0.5, Math.min(100, radiusKm));
-  const modeTag = tomtomApiKey.trim() ? `tt_${tomtomApiKey.slice(0, 4)}` : 'hyb';
-  const cacheKey = `${modeTag}_${lat.toFixed(3)}_${lon.toFixed(3)}_${clampedKm}_${queryFilter
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${clampedKm}_${queryFilter
     .trim()
     .toLowerCase()}`;
 
@@ -472,14 +470,9 @@ export async function fetchNearbyPlaces(
 
   try {
     const qParam = queryFilter.trim() ? `&q=${encodeURIComponent(queryFilter.trim())}` : '';
-    const headers: Record<string, string> = {};
-    if (tomtomApiKey.trim()) {
-      headers['x-tomtom-key'] = tomtomApiKey.trim();
-    }
-
     const res = await fetchWithTimeout(
       `/api/places?lat=${lat}&lon=${lon}&radiusKm=${clampedKm}${qParam}`,
-      { headers },
+      {},
       9000
     );
     if (res.ok) {

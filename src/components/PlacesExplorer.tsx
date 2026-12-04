@@ -4,7 +4,6 @@ import {
   Compass,
   ExternalLink,
   Home,
-  KeyRound,
   MapPin,
   Navigation,
   Plus,
@@ -25,8 +24,6 @@ interface PlacesExplorerProps {
   homeLocation: LocationProfile;
   initialPlaces: NearbyPlace[];
   tomtomEnabled: boolean;
-  tomtomApiKey: string;
-  onSaveTomtomKey: (key: string) => void;
   onAddToPlan: (item: ExplorerAddPayload) => void;
   onSetAsHomeLocation: (loc: LocationProfile) => void;
   onPlacesUpdated: (
@@ -65,8 +62,6 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   homeLocation,
   initialPlaces,
   tomtomEnabled: initialTomtomEnabled,
-  tomtomApiKey,
-  onSaveTomtomKey,
   onAddToPlan,
   onSetAsHomeLocation,
   onPlacesUpdated,
@@ -79,10 +74,6 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   const [tomtomActive, setTomtomActive] = useState<boolean>(initialTomtomEnabled);
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-
-  // TomTom API Anahtar giriş alanı
-  const [keyInput, setKeyInput] = useState(tomtomApiKey);
-  const [showKeyForm, setShowKeyForm] = useState(!initialTomtomEnabled);
 
   // Şehir/yer arama state'i
   const [locQuery, setLocQuery] = useState('');
@@ -107,20 +98,15 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
 
   useEffect(() => {
     setTomtomActive(initialTomtomEnabled);
-    if (initialTomtomEnabled) {
-      setShowKeyForm(false);
-    }
   }, [initialTomtomEnabled]);
 
   const runScan = async (
     targetLoc: LocationProfile,
     radiusKm: number,
-    forceRefresh = false,
-    overrideKey?: string
+    forceRefresh = false
   ) => {
     setLoading(true);
     setStatusMessage(null);
-    const activeKey = overrideKey !== undefined ? overrideKey : tomtomApiKey;
     try {
       const updatedLoc: LocationProfile = {
         ...targetLoc,
@@ -131,8 +117,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
         updatedLoc.lon,
         radiusKm,
         forceRefresh,
-        placeKeyword,
-        activeKey
+        placeKeyword
       );
 
       if (res.tomtomError) {
@@ -161,12 +146,6 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleSaveKeyAndScan = () => {
-    const trimmed = keyInput.trim();
-    onSaveTomtomKey(trimmed);
-    void runScan(exploreLoc, pendingRadiusKm, true, trimmed);
   };
 
   const handleSearchCity = async () => {
@@ -331,13 +310,13 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
               <MapPin size={20} color="var(--accent-primary)" />
               <h2 style={{ fontSize: '1.2rem' }}>Mekan & Harita Keşfi</h2>
-              <span className={`badge ${tomtomActive ? 'badge-emerald' : 'badge-amber'}`}>
+              <span className={`badge ${tomtomActive ? 'badge-emerald' : 'badge-accent'}`}>
                 {tomtomActive ? (
                   <>
                     <CheckCircle2 size={12} /> TomTom Places Canlı
                   </>
                 ) : (
-                  'Açık Harita (TomTom Anahtarı Girilebilir)'
+                  'TomTom + Açık Harita'
                 )}
               </span>
             </div>
@@ -345,64 +324,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
               İster yaşadığın yeri, ister gitmek istediğin başka bir ilçeyi/şehri seç; TomTom & Açık Harita ile çevrendeki gerçek mekanları keşfet.
             </p>
           </div>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setShowKeyForm(!showKeyForm)}
-            style={{ padding: '7px 12px', fontSize: '0.8rem' }}
-          >
-            <KeyRound size={14} />
-            {tomtomActive ? 'TomTom Anahtarını Düzenle' : 'TomTom API Bağla (Ücretsiz)'}
-          </button>
         </div>
-
-        {/* TomTom Ücretsiz API Anahtar Kurulum Kutusu */}
-        {showKeyForm && (
-          <div
-            style={{
-              padding: '14px 16px',
-              borderRadius: 12,
-              backgroundColor: tomtomActive ? 'var(--accent-soft)' : 'var(--amber-soft)',
-              border: `1px solid ${tomtomActive ? 'var(--accent-primary)' : 'var(--amber)'}`,
-              marginBottom: 14,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ fontSize: '0.83rem', color: 'var(--text-primary)' }}>
-              <strong>TomTom Places API (Kredi Kartsız • Günde 2.500 Ücretsiz Arama):</strong>{' '}
-              Tire gibi ilçelerdeki yüzlerce kafe, restoran, fırın, market ve parkı eksiksiz çekmek için{' '}
-              <a
-                href="https://developer.tomtom.com/"
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: 'var(--accent-primary)', fontWeight: 700 }}
-              >
-                developer.tomtom.com
-              </a>{' '}
-              adresinden ücretsiz API anahtarını alıp aşağıya yapıştırabilirsin (veya Vercel env'e <code>TOMTOM_API_KEY</code> ekleyebilirsin).
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <input
-                type="text"
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                placeholder="TomTom API Key yapıştır..."
-                style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '0.85rem' }}
-              />
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleSaveKeyAndScan}
-                disabled={loading}
-              >
-                Kaydet & TomTom ile Tara
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Şehir / İlçe / Yer Arama + KM Ayarı */}
         <div

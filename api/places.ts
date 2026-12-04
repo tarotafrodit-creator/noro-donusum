@@ -588,12 +588,8 @@ export default async function handler(req: any, res: any) {
     };
   }).filter((p) => p.distanceMeters <= maxMeters);
 
-  // Katman 1: TomTom Search API v2 (Env veya client header)
-  const headerKey =
-    typeof req.headers?.['x-tomtom-key'] === 'string'
-      ? req.headers['x-tomtom-key'].trim()
-      : '';
-  const tomtomKey = process.env.TOMTOM_API_KEY || headerKey;
+  // Katman 1: TomTom Search API v2 (Vercel Environment Variable)
+  const tomtomKey = process.env.TOMTOM_API_KEY;
   let tomtomError: string | undefined;
 
   if (tomtomKey) {
