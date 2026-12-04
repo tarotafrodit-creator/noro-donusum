@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Compass,
@@ -75,7 +75,9 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   const [places, setPlaces] = useState<NearbyPlace[]>(initialPlaces);
   const [providerBadge, setProviderBadge] = useState<string>(initialProviderLabel);
   const [loading, setLoading] = useState(false);
+  const [catLoading, setCatLoading] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const fetchedCatsRef = useRef<Set<string>>(new Set());
 
   // Şehir/yer arama state'i
   const [locQuery, setLocQuery] = useState('');
@@ -110,6 +112,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   ) => {
     setLoading(true);
     setStatusMessage(null);
+    fetchedCatsRef.current.clear();
     try {
       const updatedLoc: LocationProfile = {
         ...targetLoc,
@@ -120,11 +123,21 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
         updatedLoc.lon,
         radiusKm,
         forceRefresh,
-        placeKeyword
+        placeKeyword,
+        'all'
       );
 
       if (res.places.length > 0) {
-        setPlaces(res.places);
+        if (placeKeyword.trim()) {
+          // Metin araması yapıldıysa mevcut listeyle birleştir ki önceki mekanlar da kaybolmasın
+          setPlaces((prev) => {
+            const seen = new Set(res.places.map((p) => p.name.toLowerCase()));
+            const kept = prev.filter((p) => !seen.has(p.name.toLowerCase()));
+            return [...res.places, ...kept];
+          });
+        } else {
+          setPlaces(res.places);
+        }
         setProviderBadge(res.providerLabel);
         setSelectedPlace(null);
         if (
@@ -144,6 +157,37 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSelectFilter = async (key: PlaceFilter) => {
+    setFilter(key);
+    if (key === 'all') return;
+    const catKey = `${exploreLoc.lat.toFixed(2)}_${exploreLoc.lon.toFixed(2)}_${pendingRadiusKm}_${key}`;
+    if (categoryCounts[key] >= 8 || fetchedCatsRef.current.has(catKey)) return;
+
+    fetchedCatsRef.current.add(catKey);
+    const label = PLACE_FILTERS.find((f) => f.key === key)?.label ?? key;
+    setCatLoading(label);
+    try {
+      const res = await fetchNearbyPlaces(
+        exploreLoc.lat,
+        exploreLoc.lon,
+        pendingRadiusKm,
+        false,
+        '',
+        key
+      );
+      if (res.places.length > 0) {
+        setPlaces((prev) => {
+          const seen = new Set(prev.map((p) => p.name.toLowerCase()));
+          const additions = res.places.filter((p) => !seen.has(p.name.toLowerCase()));
+          return [...prev, ...additions];
+        });
+        setProviderBadge(res.providerLabel);
+      }
+    } finally {
+      setCatLoading(null);
     }
   };
 
@@ -610,13 +654,19 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
               key={f.key}
               type="button"
               className={`chip ${filter === f.key ? 'selected' : ''}`}
-              onClick={() => setFilter(f.key)}
+              onClick={() => void handleSelectFilter(f.key)}
               style={{ padding: '6px 12px', fontSize: '0.8rem' }}
             >
               {f.label} ({categoryCounts[f.key]})
             </button>
           ))}
         </div>
+
+        {catLoading && (
+          <div style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', marginBottom: 10, fontWeight: 600 }}>
+            "{catLoading}" için bölgedeki gerçek mekanlar Google Places'ten çekiliyor...
+          </div>
+        )}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

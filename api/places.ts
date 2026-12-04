@@ -228,18 +228,35 @@ async function fetchTimeout(url: string, options: RequestInit = {}, ms = 7000): 
 // ==========================================
 // KATMAN 1: GOOGLE PLACES API (NEW) - FOTOĞRAFSIZ & TASARRUFLU
 // ==========================================
-function mapGoogleTypes(types: string[] = [], name = ''): { category: string; isIndoor: boolean } {
+function mapGoogleTypes(
+  types: string[] = [],
+  name = '',
+  requestedCat = 'all'
+): { category: string; isIndoor: boolean } {
   const lower = name.toLowerCase();
   if (
+    lower.includes('baraj') ||
+    lower.includes('gölet') ||
     lower.includes('göl') ||
     lower.includes('şelale') ||
     lower.includes('plaj') ||
+    lower.includes('koy') ||
     types.includes('marina') ||
     types.includes('beach')
   ) {
     return { category: 'Göl & Su Kıyısı', isIndoor: false };
   }
-  if (types.includes('cafe') || types.includes('coffee_shop')) {
+  if (
+    lower.includes('mesire') ||
+    lower.includes('piknik') ||
+    lower.includes('orman') ||
+    lower.includes('koru') ||
+    lower.includes('park') ||
+    types.includes('park')
+  ) {
+    return { category: 'Park & Doğa', isIndoor: false };
+  }
+  if (types.includes('cafe') || types.includes('coffee_shop') || types.includes('tea_house')) {
     return { category: 'Kafe & Mola', isIndoor: true };
   }
   if (types.includes('restaurant') || types.includes('meal_takeaway')) {
@@ -251,16 +268,28 @@ function mapGoogleTypes(types: string[] = [], name = ''): { category: string; is
   if (types.includes('book_store')) return { category: 'Kitapçı & Kültür', isIndoor: true };
   if (types.includes('library')) return { category: 'Kütüphane', isIndoor: true };
   if (types.includes('museum') || types.includes('art_gallery')) return { category: 'Müze & Sanat', isIndoor: true };
-  if (types.includes('sports_complex') || types.includes('gym')) return { category: 'Spor & Hareket', isIndoor: true };
+  if (types.includes('sports_complex') || types.includes('gym') || types.includes('swimming_pool') || types.includes('fitness_center')) {
+    return { category: 'Spor & Hareket', isIndoor: true };
+  }
   if (
     types.includes('historical_landmark') ||
     types.includes('national_park') ||
     types.includes('hiking_area') ||
     types.includes('tourist_attraction')
   ) {
+    if (requestedCat === 'park') return { category: 'Park & Doğa', isIndoor: false };
     return { category: 'Tarih & Doğa Kaçamağı', isIndoor: false };
   }
-  if (types.includes('park')) return { category: 'Park & Doğa', isIndoor: false };
+
+  // Belirli bir kategori arandıysa tür belirsiz olsa bile o kategoriye eşle
+  if (requestedCat === 'lake_beach') return { category: 'Göl & Su Kıyısı', isIndoor: false };
+  if (requestedCat === 'park') return { category: 'Park & Doğa', isIndoor: false };
+  if (requestedCat === 'cafe') return { category: 'Kafe & Mola', isIndoor: true };
+  if (requestedCat === 'library') return { category: 'Kütüphane', isIndoor: true };
+  if (requestedCat === 'sport') return { category: 'Spor & Hareket', isIndoor: true };
+  if (requestedCat === 'market') return { category: 'Market & Fırın', isIndoor: true };
+  if (requestedCat === 'restaurant') return { category: 'Restoran & Yemek', isIndoor: true };
+
   return { category: 'Tarih & Doğa Kaçamağı', isIndoor: false };
 }
 
@@ -347,48 +376,90 @@ async function fetchGooglePlaces(
   lat: number,
   lon: number,
   radiusKm: number,
-  customQuery: string
+  customQuery: string,
+  category = 'all'
 ): Promise<{ ok: boolean; places: UnifiedPlace[]; errorDetail?: string }> {
   const maxMeters = Math.round(radiusKm * 1000);
   const googleRadius = Math.min(Math.max(maxMeters, 500), 50000);
 
-  // Tarama başına EN FAZLA 2 paralel istek (fotoğraf yok = 0 photo maliyeti!)
-  const p1 = callGoogleNearby(
-    apiKey,
-    lat,
-    lon,
-    googleRadius,
-    ['restaurant', 'cafe', 'coffee_shop', 'bakery', 'park', 'tourist_attraction', 'museum', 'library', 'book_store'],
-    'POPULARITY'
-  );
+  let requests: Promise<{ ok: boolean; status: number; places: GooglePlaceResult[]; errText?: string }>[] = [];
 
-  const p2 = customQuery
-    ? callGoogleText(apiKey, lat, lon, googleRadius, customQuery)
-    : radiusKm >= 5
-    ? callGoogleNearby(
+  if (customQuery) {
+    requests = [callGoogleText(apiKey, lat, lon, googleRadius, customQuery)];
+  } else if (category === 'lake_beach') {
+    requests = [callGoogleText(apiKey, lat, lon, googleRadius, 'göl baraj gölet şelale plaj')];
+  } else if (category === 'park') {
+    requests = [
+      callGoogleText(apiKey, lat, lon, googleRadius, 'park mesire alanı tabiat parkı piknik alanı'),
+      callGoogleNearby(apiKey, lat, lon, googleRadius, ['park', 'national_park', 'hiking_area'], 'POPULARITY'),
+    ];
+  } else if (category === 'cafe') {
+    requests = [
+      callGoogleNearby(apiKey, lat, lon, googleRadius, ['cafe', 'coffee_shop', 'tea_house'], 'POPULARITY'),
+    ];
+  } else if (category === 'restaurant') {
+    requests = [
+      callGoogleNearby(apiKey, lat, lon, googleRadius, ['restaurant'], 'POPULARITY'),
+    ];
+  } else if (category === 'market') {
+    requests = [
+      callGoogleNearby(apiKey, lat, lon, Math.min(googleRadius, 5000), ['supermarket', 'grocery_store', 'bakery'], 'DISTANCE'),
+    ];
+  } else if (category === 'library') {
+    requests = [
+      callGoogleNearby(apiKey, lat, lon, googleRadius, ['library', 'book_store'], 'POPULARITY'),
+    ];
+  } else if (category === 'culture') {
+    requests = [
+      callGoogleNearby(apiKey, lat, lon, googleRadius, ['museum', 'art_gallery', 'historical_landmark', 'tourist_attraction'], 'POPULARITY'),
+    ];
+  } else if (category === 'sport') {
+    requests = [
+      callGoogleNearby(apiKey, lat, lon, googleRadius, ['gym', 'sports_complex', 'swimming_pool', 'fitness_center'], 'POPULARITY'),
+    ];
+  } else {
+    // category === 'all': 3 dengeli çağrı (restoran+kafe, park+müze+tarih, göl/baraj veya yakın market)
+    requests = [
+      callGoogleNearby(
         apiKey,
         lat,
         lon,
         googleRadius,
-        ['national_park', 'hiking_area', 'historical_landmark', 'marina', 'supermarket', 'park', 'sports_complex'],
+        ['restaurant', 'cafe', 'coffee_shop'],
         'POPULARITY'
-      )
-    : callGoogleNearby(
+      ),
+      callGoogleNearby(
         apiKey,
         lat,
         lon,
         googleRadius,
-        ['supermarket', 'bakery', 'cafe', 'park', 'library'],
-        'DISTANCE'
-      );
-
-  const [r1, r2] = await Promise.all([p1, p2]);
-
-  if (!r1.ok && !r2.ok) {
-    return { ok: false, places: [], errorDetail: r1.errText || `HTTP ${r1.status}` };
+        ['park', 'national_park', 'hiking_area', 'museum', 'historical_landmark', 'tourist_attraction'],
+        'POPULARITY'
+      ),
+      radiusKm >= 4
+        ? callGoogleText(apiKey, lat, lon, googleRadius, 'göl baraj gölet şelale mesire')
+        : callGoogleNearby(
+            apiKey,
+            lat,
+            lon,
+            googleRadius,
+            ['supermarket', 'bakery', 'cafe', 'library'],
+            'DISTANCE'
+          ),
+    ];
   }
 
-  const merged = [...r1.places, ...r2.places];
+  const responses = await Promise.all(requests);
+  const allOk = responses.some((r) => r.ok);
+  if (!allOk) {
+    return {
+      ok: false,
+      places: [],
+      errorDetail: responses[0]?.errText || `HTTP ${responses[0]?.status}`,
+    };
+  }
+
+  const merged = responses.flatMap((r) => r.places);
   const out: UnifiedPlace[] = [];
   const seen = new Set<string>();
 
@@ -406,7 +477,7 @@ async function fetchGooglePlaces(
     if (dist > maxMeters) continue;
 
     seen.add(key);
-    const { category, isIndoor } = mapGoogleTypes(p.types ?? [], name);
+    const { category: mappedCat, isIndoor } = mapGoogleTypes(p.types ?? [], name, category);
     const rating = typeof p.rating === 'number' ? p.rating : undefined;
     const reviews = typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined;
     const qualityScore = (rating ?? 3.5) * Math.log10((reviews ?? 0) + 10);
@@ -414,7 +485,7 @@ async function fetchGooglePlaces(
     out.push({
       id: `g-${p.id ?? key}`,
       name,
-      category,
+      category: mappedCat,
       lat: pLat,
       lon: pLon,
       distanceMeters: dist,
@@ -767,13 +838,14 @@ export default async function handler(req: any, res: any) {
   const lon = Number(req.query?.lon);
   const radiusKm = Math.max(0.5, Math.min(100, Number(req.query?.radiusKm) || 15));
   const customQuery = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
+  const requestedCat = typeof req.query?.cat === 'string' ? req.query.cat.trim() : 'all';
 
   if (Number.isNaN(lat) || Number.isNaN(lon)) {
     res.status(400).json({ error: 'Invalid coordinates', places: [] });
     return;
   }
 
-  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radiusKm}_${customQuery.toLowerCase()}`;
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radiusKm}_${requestedCat}_${customQuery.toLowerCase()}`;
   const cached = serverCache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < SERVER_CACHE_TTL_MS) {
     res.status(200).json({
@@ -785,25 +857,35 @@ export default async function handler(req: any, res: any) {
   }
 
   const maxMeters = Math.round(radiusKm * 1000);
-  const gemPlaces: UnifiedPlace[] = NATURE_GEMS.map((g) => {
-    const dist = haversineMeters(lat, lon, g.lat, g.lon);
-    return {
-      id: g.id,
-      name: g.name,
-      category: g.category,
-      lat: g.lat,
-      lon: g.lon,
-      distanceMeters: dist,
-      isIndoor: false,
-      source: 'osm' as const,
-      isDayTrip: dist >= 5000,
-    };
-  }).filter((p) => p.distanceMeters <= maxMeters);
+  const gemPlaces: UnifiedPlace[] =
+    requestedCat === 'all' || requestedCat === 'lake_beach' || requestedCat === 'park'
+      ? NATURE_GEMS.map((g) => {
+          const dist = haversineMeters(lat, lon, g.lat, g.lon);
+          return {
+            id: g.id,
+            name: g.name,
+            category: g.category,
+            lat: g.lat,
+            lon: g.lon,
+            distanceMeters: dist,
+            isIndoor: false,
+            source: 'osm' as const,
+            isDayTrip: dist >= 5000,
+          };
+        }).filter((p) => p.distanceMeters <= maxMeters)
+      : [];
 
-  // 1. Öncelik: Google Places API (New) — fotoğafsız, yıldız puanlı ve popülerlik sıralı
+  // 1. Öncelik: Google Places API (New) — fotoğrafsız, yıldız puanlı ve popülerlik sıralı
   const googleKey = process.env.GOOGLE_MAPS_API_KEY;
   if (googleKey) {
-    const gRes = await fetchGooglePlaces(googleKey, lat, lon, radiusKm, customQuery);
+    const gRes = await fetchGooglePlaces(
+      googleKey,
+      lat,
+      lon,
+      radiusKm,
+      customQuery,
+      requestedCat
+    );
     if (gRes.ok && gRes.places.length > 0) {
       const finalPlaces = balanceAndSort([...gRes.places, ...gemPlaces], 70);
       serverCache.set(cacheKey, {

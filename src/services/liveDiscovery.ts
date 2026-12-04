@@ -445,14 +445,15 @@ export async function fetchNearbyPlaces(
   lon: number,
   radiusKm = 15,
   forceRefresh = false,
-  queryFilter = ''
+  queryFilter = '',
+  category = 'all'
 ): Promise<{
   places: NearbyPlace[];
   source: 'google' | 'tomtom' | 'hybrid';
   providerLabel: string;
 }> {
   const clampedKm = Math.max(0.5, Math.min(100, radiusKm));
-  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${clampedKm}_${queryFilter
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${clampedKm}_${category}_${queryFilter
     .trim()
     .toLowerCase()}`;
 
@@ -469,8 +470,9 @@ export async function fetchNearbyPlaces(
 
   try {
     const qParam = queryFilter.trim() ? `&q=${encodeURIComponent(queryFilter.trim())}` : '';
+    const catParam = category ? `&cat=${encodeURIComponent(category)}` : '';
     const res = await fetchWithTimeout(
-      `/api/places?lat=${lat}&lon=${lon}&radiusKm=${clampedKm}${qParam}`,
+      `/api/places?lat=${lat}&lon=${lon}&radiusKm=${clampedKm}${catParam}${qParam}`,
       {},
       9500
     );
