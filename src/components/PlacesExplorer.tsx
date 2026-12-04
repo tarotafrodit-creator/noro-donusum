@@ -1,21 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   Compass,
   ExternalLink,
   Home,
-  Info,
+  KeyRound,
   MapPin,
   Navigation,
   Plus,
   Search,
-  Star,
 } from 'lucide-react';
 import {
   fetchNearbyPlaces,
-  getGoogleMapsEmbedUrl,
-  getGoogleMapsPlaceUrl,
-  getGoogleMapsSearchEmbedUrl,
-  getGoogleMapsSearchExternalUrl,
+  getOsmEmbedUrl,
+  getPlaceMapUrl,
   POPULAR_TR_LOCATIONS,
   reverseGeocode,
   searchLocation,
@@ -26,53 +24,49 @@ import type { ExplorerAddPayload } from './DiscoveryExplorer';
 interface PlacesExplorerProps {
   homeLocation: LocationProfile;
   initialPlaces: NearbyPlace[];
-  googleEnabled: boolean;
+  tomtomEnabled: boolean;
+  tomtomApiKey: string;
+  onSaveTomtomKey: (key: string) => void;
   onAddToPlan: (item: ExplorerAddPayload) => void;
   onSetAsHomeLocation: (loc: LocationProfile) => void;
   onPlacesUpdated: (
     places: NearbyPlace[],
     loc: LocationProfile,
-    googleEnabled: boolean
+    tomtomEnabled: boolean
   ) => void;
 }
 
 type PlaceFilter =
   | 'all'
-  | 'lake_beach'
-  | 'park'
   | 'cafe'
+  | 'restaurant'
   | 'market'
+  | 'park'
+  | 'lake_beach'
   | 'library'
-  | 'culture';
+  | 'culture'
+  | 'sport';
 
 type DistanceFilter = 'all' | 'walk' | 'trip';
 
 const PLACE_FILTERS: { key: PlaceFilter; label: string }[] = [
   { key: 'all', label: 'Tümü' },
-  { key: 'lake_beach', label: 'Göl, Plaj & Şelale' },
-  { key: 'park', label: 'Park & Tabiat' },
   { key: 'cafe', label: 'Kafe & Mola' },
+  { key: 'restaurant', label: 'Restoran & Yemek' },
   { key: 'market', label: 'Market & Fırın' },
+  { key: 'park', label: 'Park & Doğa' },
+  { key: 'lake_beach', label: 'Göl, Plaj & Şelale' },
   { key: 'library', label: 'Kütüphane & Kitapçı' },
   { key: 'culture', label: 'Müze, Kale & Tarih' },
-];
-
-const MAP_CATEGORIES: { label: string; query: string }[] = [
-  { label: 'Bölge Genel', query: '' },
-  { label: 'Kafeler', query: 'kafe' },
-  { label: 'Park & Doğa', query: 'park' },
-  { label: 'Göl & Şelale', query: 'göl şelale tabiat parkı' },
-  { label: 'Market & Fırın', query: 'market fırın' },
-  { label: 'Restoran & Yemek', query: 'restoran lokanta' },
-  { label: 'Kütüphane & Kitapçı', query: 'kütüphane kitapçı' },
-  { label: 'Müze & Tarihi Yerler', query: 'müze tarihi yerler' },
-  { label: 'Spor & Yürüyüş', query: 'yürüyüş parkuru spor' },
+  { key: 'sport', label: 'Spor & Hareket' },
 ];
 
 export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   homeLocation,
   initialPlaces,
-  googleEnabled: initialGoogleEnabled,
+  tomtomEnabled: initialTomtomEnabled,
+  tomtomApiKey,
+  onSaveTomtomKey,
   onAddToPlan,
   onSetAsHomeLocation,
   onPlacesUpdated,
@@ -82,10 +76,13 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
     homeLocation.searchRadiusKm || 15
   );
   const [places, setPlaces] = useState<NearbyPlace[]>(initialPlaces);
-  const [googleActive, setGoogleActive] = useState<boolean>(initialGoogleEnabled);
+  const [tomtomActive, setTomtomActive] = useState<boolean>(initialTomtomEnabled);
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [showApiInfo, setShowApiInfo] = useState(false);
+
+  // TomTom API Anahtar giriş alanı
+  const [keyInput, setKeyInput] = useState(tomtomApiKey);
+  const [showKeyForm, setShowKeyForm] = useState(!initialTomtomEnabled);
 
   // Şehir/yer arama state'i
   const [locQuery, setLocQuery] = useState('');
@@ -98,13 +95,6 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   const [placeKeyword, setPlaceKeyword] = useState('');
   const [selectedPlace, setSelectedPlace] = useState<NearbyPlace | null>(null);
 
-  // Canlı Google Maps Kategori Araması
-  const [activeMapCat, setActiveMapCat] = useState<{ label: string; query: string }>(
-    MAP_CATEGORIES[0]
-  );
-  const [customMapInput, setCustomMapInput] = useState('');
-  const [quickPlanName, setQuickPlanName] = useState('');
-
   const isSameAsHome =
     Math.abs(exploreLoc.lat - homeLocation.lat) < 0.005 &&
     Math.abs(exploreLoc.lon - homeLocation.lon) < 0.005;
@@ -115,13 +105,22 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
     }
   }, [initialPlaces, isSameAsHome, places.length]);
 
+  useEffect(() => {
+    setTomtomActive(initialTomtomEnabled);
+    if (initialTomtomEnabled) {
+      setShowKeyForm(false);
+    }
+  }, [initialTomtomEnabled]);
+
   const runScan = async (
     targetLoc: LocationProfile,
     radiusKm: number,
-    forceRefresh = false
+    forceRefresh = false,
+    overrideKey?: string
   ) => {
     setLoading(true);
     setStatusMessage(null);
+    const activeKey = overrideKey !== undefined ? overrideKey : tomtomApiKey;
     try {
       const updatedLoc: LocationProfile = {
         ...targetLoc,
@@ -131,31 +130,43 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
         updatedLoc.lat,
         updatedLoc.lon,
         radiusKm,
-        forceRefresh
+        forceRefresh,
+        placeKeyword,
+        activeKey
       );
+
+      if (res.tomtomError) {
+        setStatusMessage(res.tomtomError);
+      }
 
       if (res.places.length > 0) {
         setPlaces(res.places);
-        setGoogleActive(res.googleEnabled);
+        setTomtomActive(res.tomtomEnabled);
         setSelectedPlace(null);
         if (
           Math.abs(updatedLoc.lat - homeLocation.lat) < 0.005 &&
           Math.abs(updatedLoc.lon - homeLocation.lon) < 0.005
         ) {
-          onPlacesUpdated(res.places, updatedLoc, res.googleEnabled);
+          onPlacesUpdated(res.places, updatedLoc, res.tomtomEnabled);
         }
       } else {
         setStatusMessage(
-          'Bu yarıçap için yeni mekan bulunamadı — önceki sonuçlar korundu. Yarıçapı büyütmeyi veya başka bir şehir seçmeyi deneyebilirsin.'
+          'Bu yarıçap için yeni mekan bulunamadı — önceki sonuçlar korundu. Yarıçapı büyütmeyi deneyebilirsin.'
         );
       }
     } catch {
       setStatusMessage(
-        'Harita servisine geçici olarak ulaşılamadı — mevcut sonuçlar korundu. Birkaç saniye sonra tekrar dene.'
+        'Harita servisine geçici olarak ulaşılamadı — mevcut sonuçlar korundu.'
       );
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSaveKeyAndScan = () => {
+    const trimmed = keyInput.trim();
+    onSaveTomtomKey(trimmed);
+    void runScan(exploreLoc, pendingRadiusKm, true, trimmed);
   };
 
   const handleSearchCity = async () => {
@@ -212,24 +223,28 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
 
   const matchesCategoryFilter = (p: NearbyPlace, f: PlaceFilter): boolean => {
     if (f === 'all') return true;
-    if (f === 'lake_beach') return p.category === 'Göl & Su Kıyısı';
-    if (f === 'park') return p.category === 'Park & Doğa' || p.category === 'Manzara';
     if (f === 'cafe') return p.category === 'Kafe & Mola';
+    if (f === 'restaurant') return p.category === 'Restoran & Yemek';
     if (f === 'market') return p.category === 'Market & Fırın';
+    if (f === 'park') return p.category === 'Park & Doğa' || p.category === 'Manzara';
+    if (f === 'lake_beach') return p.category === 'Göl & Su Kıyısı';
     if (f === 'library') return p.category === 'Kütüphane' || p.category === 'Kitapçı & Kültür';
     if (f === 'culture') return p.category === 'Müze & Sanat' || p.category === 'Tarih & Doğa Kaçamağı';
+    if (f === 'sport') return p.category === 'Spor & Hareket';
     return true;
   };
 
   const categoryCounts = useMemo(() => {
     const counts: Record<PlaceFilter, number> = {
       all: places.length,
-      lake_beach: 0,
-      park: 0,
       cafe: 0,
+      restaurant: 0,
       market: 0,
+      park: 0,
+      lake_beach: 0,
       library: 0,
       culture: 0,
+      sport: 0,
     };
     for (const p of places) {
       for (const f of PLACE_FILTERS) {
@@ -244,7 +259,12 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   const filteredPlaces = useMemo(() => {
     const kw = placeKeyword.trim().toLowerCase();
     return places.filter((p) => {
-      if (kw && !p.name.toLowerCase().includes(kw) && !p.category.toLowerCase().includes(kw)) {
+      if (
+        kw &&
+        !p.name.toLowerCase().includes(kw) &&
+        !p.category.toLowerCase().includes(kw) &&
+        !(p.address ?? '').toLowerCase().includes(kw)
+      ) {
         return false;
       }
       if (!matchesCategoryFilter(p, filter)) return false;
@@ -254,75 +274,19 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
     });
   }, [places, filter, distanceFilter, placeKeyword]);
 
-  const activeSearchTerm = activeMapCat.query
-    ? `${activeMapCat.query} ${exploreLoc.cityLabel}`
-    : '';
-
   const mapEmbedUrl = selectedPlace
-    ? getGoogleMapsEmbedUrl(selectedPlace.lat, selectedPlace.lon, selectedPlace.name)
-    : activeSearchTerm
-    ? getGoogleMapsSearchEmbedUrl(
-        exploreLoc.lat,
-        exploreLoc.lon,
-        activeSearchTerm,
-        pendingRadiusKm
+    ? getOsmEmbedUrl(
+        selectedPlace.lat,
+        selectedPlace.lon,
+        pendingRadiusKm,
+        selectedPlace.lat,
+        selectedPlace.lon
       )
-    : getGoogleMapsEmbedUrl(
-        exploreLoc.lat,
-        exploreLoc.lon,
-        undefined,
-        pendingRadiusKm
-      );
+    : getOsmEmbedUrl(exploreLoc.lat, exploreLoc.lon, pendingRadiusKm);
 
   const mapExternalUrl = selectedPlace
-    ? getGoogleMapsPlaceUrl(selectedPlace)
-    : activeSearchTerm
-    ? getGoogleMapsSearchExternalUrl(
-        exploreLoc.lat,
-        exploreLoc.lon,
-        activeSearchTerm,
-        pendingRadiusKm
-      )
-    : `https://www.google.com/maps/@${exploreLoc.lat},${exploreLoc.lon},12z`;
-
-  const handleSelectMapCategory = (cat: { label: string; query: string }) => {
-    setSelectedPlace(null);
-    setActiveMapCat(cat);
-  };
-
-  const handleCustomMapSearch = () => {
-    const q = customMapInput.trim();
-    if (!q) return;
-    setSelectedPlace(null);
-    setActiveMapCat({ label: q, query: q });
-  };
-
-  const handleQuickAddFromMap = () => {
-    const name = quickPlanName.trim();
-    const title = name
-      ? `${exploreLoc.cityLabel}: ${name}`
-      : `${exploreLoc.cityLabel} — ${
-          activeMapCat.query ? activeMapCat.label : 'Çevre Keşfi'
-        }`;
-    onAddToPlan({
-      title,
-      description: `Google Maps üzerinden seçilen bölge/mekan (${exploreLoc.cityLabel}). Evden çıkıp çevreni keşfetmek için harika bir mola.`,
-      domain: 'outdoor_local',
-      points: pendingRadiusKm >= 10 && activeMapCat.query.includes('göl') ? 3 : 2,
-      durationMinutes: pendingRadiusKm >= 10 && activeMapCat.query.includes('göl') ? 90 : 45,
-      meta: `${activeMapCat.label} • ${exploreLoc.cityLabel}`,
-      externalUrl: name
-        ? getGoogleMapsSearchExternalUrl(
-            exploreLoc.lat,
-            exploreLoc.lon,
-            `${name} ${exploreLoc.cityLabel}`,
-            pendingRadiusKm
-          )
-        : mapExternalUrl,
-      sourceTag: 'Google Maps Keşfi',
-    });
-    setQuickPlanName('');
-  };
+    ? getPlaceMapUrl(selectedPlace)
+    : `https://www.openstreetmap.org/#map=13/${exploreLoc.lat}/${exploreLoc.lon}`;
 
   const buildAddPayload = (p: NearbyPlace): ExplorerAddPayload => {
     const dist =
@@ -339,19 +303,19 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
 
     return {
       title,
-      description: `${exploreLoc.cityLabel} çevresinde ${dist} mesafede gerçek ${p.category.toLowerCase()} noktası.`,
+      description: `${exploreLoc.cityLabel} çevresinde ${dist} mesafede gerçek ${p.category.toLowerCase()} noktası${p.address ? ` (${p.address})` : ''}.`,
       domain: 'outdoor_local',
       points: isFar ? 3 : 2,
       durationMinutes: isFar ? 90 : 35,
       meta: `${p.category} • ${dist}`,
-      externalUrl: getGoogleMapsPlaceUrl(p),
-      sourceTag: p.source === 'google' ? 'Google Maps' : 'Mekan Keşfi',
+      externalUrl: getPlaceMapUrl(p),
+      sourceTag: p.source === 'tomtom' ? 'TomTom Canlı' : 'Mekan Keşfi',
     };
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Üst Kontrol Paneli: Herhangi Bir Bölge Seç + KM Ayarı */}
+      {/* Üst Kontrol Paneli */}
       <div className="card">
         <div
           style={{
@@ -364,51 +328,83 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
           }}
         >
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
               <MapPin size={20} color="var(--accent-primary)" />
               <h2 style={{ fontSize: '1.2rem' }}>Mekan & Harita Keşfi</h2>
-              <span className={`badge ${googleActive ? 'badge-emerald' : 'badge-accent'}`}>
-                {googleActive ? 'Google Maps API Aktif' : 'Google Maps + Hibrit Motor'}
+              <span className={`badge ${tomtomActive ? 'badge-emerald' : 'badge-amber'}`}>
+                {tomtomActive ? (
+                  <>
+                    <CheckCircle2 size={12} /> TomTom Places Canlı
+                  </>
+                ) : (
+                  'Açık Harita (TomTom Anahtarı Girilebilir)'
+                )}
               </span>
             </div>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              İster yaşadığın yeri, ister gitmek istediğin bambaşka bir şehri/tatil beldesini seç;
-              mesafeyi belirle ve çevredeki gerçek mekanları keşfet.
+              İster yaşadığın yeri, ister gitmek istediğin başka bir ilçeyi/şehri seç; TomTom & Açık Harita ile çevrendeki gerçek mekanları keşfet.
             </p>
           </div>
 
           <button
             type="button"
-            className="btn btn-ghost"
-            onClick={() => setShowApiInfo(!showApiInfo)}
-            style={{ fontSize: '0.8rem' }}
+            className="btn btn-secondary"
+            onClick={() => setShowKeyForm(!showKeyForm)}
+            style={{ padding: '7px 12px', fontSize: '0.8rem' }}
           >
-            <Info size={15} />
-            Google Maps API Bilgisi
+            <KeyRound size={14} />
+            {tomtomActive ? 'TomTom Anahtarını Düzenle' : 'TomTom API Bağla (Ücretsiz)'}
           </button>
         </div>
 
-        {showApiInfo && (
+        {/* TomTom Ücretsiz API Anahtar Kurulum Kutusu */}
+        {showKeyForm && (
           <div
             style={{
-              padding: '12px 14px',
+              padding: '14px 16px',
               borderRadius: 12,
-              backgroundColor: 'var(--bg-elevated)',
-              border: '1px solid var(--border)',
+              backgroundColor: tomtomActive ? 'var(--accent-soft)' : 'var(--amber-soft)',
+              border: `1px solid ${tomtomActive ? 'var(--accent-primary)' : 'var(--amber)'}`,
               marginBottom: 14,
-              fontSize: '0.82rem',
-              color: 'var(--text-secondary)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
             }}
           >
-            <strong>Google Maps Places API hakkında:</strong> Şu an gömülü Google Maps haritası,
-            yol tarifi bağlantıları ve Photon + Wikipedia GeoSearch motoru anahtarsız ve sınırsız çalışır.
-            Gerçek Google Maps yıldız puanlarını (★ 4.8) ve yorum sayılarını da çekmek isterseniz, Vercel
-            projenizin <em>Settings → Environment Variables</em> kısmına <code>GOOGLE_MAPS_API_KEY</code>{' '}
-            eklemeniz yeterlidir; uygulama otomatik algılayıp Google Places API'ye geçer.
+            <div style={{ fontSize: '0.83rem', color: 'var(--text-primary)' }}>
+              <strong>TomTom Places API (Kredi Kartsız • Günde 2.500 Ücretsiz Arama):</strong>{' '}
+              Tire gibi ilçelerdeki yüzlerce kafe, restoran, fırın, market ve parkı eksiksiz çekmek için{' '}
+              <a
+                href="https://developer.tomtom.com/"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--accent-primary)', fontWeight: 700 }}
+              >
+                developer.tomtom.com
+              </a>{' '}
+              adresinden ücretsiz API anahtarını alıp aşağıya yapıştırabilirsin (veya Vercel env'e <code>TOMTOM_API_KEY</code> ekleyebilirsin).
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                placeholder="TomTom API Key yapıştır..."
+                style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '0.85rem' }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleSaveKeyAndScan}
+                disabled={loading}
+              >
+                Kaydet & TomTom ile Tara
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Şehir / İlçe / Yer Arama */}
+        {/* Şehir / İlçe / Yer Arama + KM Ayarı */}
         <div
           style={{
             display: 'grid',
@@ -435,7 +431,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
                 value={locQuery}
                 onChange={(e) => setLocQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void handleSearchCity()}
-                placeholder="Şehir, ilçe veya yer yaz (ör. Sapanca, Fethiye, Kadıköy...)"
+                placeholder="Şehir veya ilçe yaz (ör. Tire, Sapanca, Fethiye...)"
                 style={{ flex: 1 }}
               />
               <button
@@ -508,7 +504,6 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
             </div>
           </div>
 
-          {/* KM Yarıçapı ve Tara Butonu */}
           <div
             style={{
               padding: 14,
@@ -598,8 +593,8 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
         )}
       </div>
 
-      {/* Canlı Google Maps Kategori Araması & Gömülü Harita */}
-      <div className="card" style={{ padding: 16 }}>
+      {/* Gömülü OpenStreetMap Haritası */}
+      <div className="card" style={{ padding: 14 }}>
         <div
           style={{
             display: 'flex',
@@ -610,112 +605,38 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
             marginBottom: 10,
           }}
         >
-          <div>
-            <div style={{ fontSize: '0.96rem', fontWeight: 700 }}>
-              {selectedPlace
-                ? `Haritada Seçili: ${selectedPlace.name} (${
-                    selectedPlace.distanceMeters >= 1000
-                      ? `${(selectedPlace.distanceMeters / 1000).toFixed(1)} km`
-                      : `${selectedPlace.distanceMeters} m`
-                  })`
-                : activeMapCat.query
-                ? `Google Maps Canlı Arama: "${activeMapCat.label}" (${exploreLoc.cityLabel})`
-                : `Google Maps Görünümü: ${exploreLoc.cityLabel}`}
-            </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-              Aşağıdan bir kategoriye tıkla veya arama yap — {exploreLoc.cityLabel} içindeki gerçek Google Maps mekanlarını puanlarıyla doğrudan haritada gör.
-            </p>
+          <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>
+            {selectedPlace
+              ? `Haritada Seçili: ${selectedPlace.name} (${
+                  selectedPlace.distanceMeters >= 1000
+                    ? `${(selectedPlace.distanceMeters / 1000).toFixed(1)} km`
+                    : `${selectedPlace.distanceMeters} m`
+                })`
+              : `Harita Görünümü: ${exploreLoc.cityLabel}`}
           </div>
           <a
             href={mapExternalUrl}
             target="_blank"
             rel="noreferrer"
             className="btn btn-secondary"
-            style={{ padding: '7px 12px', fontSize: '0.8rem', textDecoration: 'none' }}
+            style={{ padding: '6px 12px', fontSize: '0.8rem', textDecoration: 'none' }}
           >
             <ExternalLink size={14} />
-            Google Maps Uygulamasında Aç
+            Haritada Büyük Aç
           </a>
         </div>
 
-        {/* Google Maps Kategori Çipleri */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-          {MAP_CATEGORIES.map((cat) => (
-            <button
-              key={cat.label}
-              type="button"
-              className={`chip ${
-                !selectedPlace && activeMapCat.label === cat.label ? 'selected' : ''
-              }`}
-              onClick={() => handleSelectMapCategory(cat)}
-              style={{ padding: '6px 11px', fontSize: '0.79rem' }}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Serbest Google Maps Arama */}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-          <input
-            type="text"
-            value={customMapInput}
-            onChange={(e) => setCustomMapInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleCustomMapSearch()}
-            placeholder={`${exploreLoc.cityLabel} içinde ara (ör. çay bahçesi, kahvaltı, köfteci, gölet...)`}
-            style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '0.85rem' }}
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleCustomMapSearch}
-            style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-          >
-            <Search size={14} /> Haritada Ara
-          </button>
-        </div>
-
         <iframe
-          title="Google Maps Canlı Kategori Haritası"
+          title="OpenStreetMap Bölge Haritası"
           src={mapEmbedUrl}
           style={{
             width: '100%',
-            height: 440,
+            height: 300,
             border: '1px solid var(--border)',
             borderRadius: 12,
           }}
           loading="lazy"
-          referrerPolicy="no-referrer-when-downgrade"
         />
-
-        {/* Haritadan Beğenilen Mekanı Hızlı Plana Ekle */}
-        <div
-          style={{
-            marginTop: 12,
-            paddingTop: 12,
-            borderTop: '1px solid var(--border)',
-            display: 'flex',
-            gap: 8,
-            flexWrap: 'wrap',
-            alignItems: 'center',
-          }}
-        >
-          <input
-            type="text"
-            value={quickPlanName}
-            onChange={(e) => setQuickPlanName(e.target.value)}
-            placeholder="Haritada beğendiğin mekanın adını yaz (boş bırakırsan seçili kategoriyi ekler)..."
-            style={{ flex: 1, minWidth: 230, padding: '8px 12px', fontSize: '0.84rem' }}
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleQuickAddFromMap}
-            style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-          >
-            <Plus size={15} /> Bugünkü Planıma Ekle
-          </button>
-        </div>
       </div>
 
       {/* Mekan Filtreleri ve Sonuç Kartları */}
@@ -733,13 +654,28 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
           <h3 style={{ fontSize: '1.05rem' }}>
             Bulunan Mekanlar ({filteredPlaces.length} / {places.length})
           </h3>
-          <input
-            type="text"
-            value={placeKeyword}
-            onChange={(e) => setPlaceKeyword(e.target.value)}
-            placeholder="Mekan adı filtrele (ör. göl, migros, park)..."
-            style={{ minWidth: 230, padding: '8px 12px', fontSize: '0.85rem' }}
-          />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              value={placeKeyword}
+              onChange={(e) => setPlaceKeyword(e.target.value)}
+              onKeyDown={(e) =>
+                e.key === 'Enter' && void runScan(exploreLoc, pendingRadiusKm, true)
+              }
+              placeholder="Mekan veya tür ara (ör. göl, fırın, kafe)..."
+              style={{ minWidth: 220, padding: '8px 12px', fontSize: '0.85rem' }}
+            />
+            {tomtomActive && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void runScan(exploreLoc, pendingRadiusKm, true)}
+                style={{ padding: '8px 12px', fontSize: '0.82rem' }}
+              >
+                TomTom'da Ara
+              </button>
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
@@ -830,16 +766,9 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
                     </div>
 
                     <div style={{ fontSize: '0.79rem', color: 'var(--text-secondary)' }}>
-                      {place.category === 'Göl & Su Kıyısı'
-                        ? `${distText} ötede doğa ve su kıyısı kaçamağı`
-                        : place.category === 'Market & Fırın'
-                        ? `${distText} ötede kısa yürüyüş ve taze alışveriş`
+                      {place.address
+                        ? place.address
                         : `${exploreLoc.cityLabel} çevresinde ${distText} mesafede`}
-                      {place.rating && (
-                        <span style={{ marginLeft: 8, color: 'var(--amber)', fontWeight: 600 }}>
-                          <Star size={12} style={{ display: 'inline' }} /> {place.rating.toFixed(1)}
-                        </span>
-                      )}
                     </div>
                   </div>
 
@@ -860,13 +789,13 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
                       <MapPin size={13} /> Haritada Gör
                     </button>
                     <a
-                      href={getGoogleMapsPlaceUrl(place)}
+                      href={getPlaceMapUrl(place)}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn-secondary"
                       style={{ padding: '7px 10px', fontSize: '0.78rem', textDecoration: 'none' }}
                     >
-                      <Navigation size={13} /> Yol Tarifi
+                      <Navigation size={13} /> Aç
                     </a>
                     <button
                       type="button"

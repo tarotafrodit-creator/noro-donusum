@@ -963,8 +963,8 @@ export const LEARN_READ_ACTIVITIES: CatalogActivity[] = [
   },
   {
     id: 'lr-11',
-    title: 'Google Street View ile Dünyanın Rastgele Bir Şehrinde 15 dk Gez',
-    description: 'Örn. Kyoto’nun arka sokaklarına, Norveç fiyortlarına veya İzlanda kasabalarına haritadan inip yürüyüş yap.',
+    title: 'Harita Keşfi ile Dünyanın Rastgele Bir Şehrinde 15 dk Rota İncele',
+    description: 'Örn. Kyoto’nun arka sokaklarına, Norveç fiyortlarına veya İzlanda kasabalarına haritadan inip yürüyüş rotalarına bak.',
     domain: 'learn_read',
     minMinutes: 15,
     maxMinutes: 30,
@@ -972,7 +972,7 @@ export const LEARN_READ_ACTIVITIES: CatalogActivity[] = [
     timePreference: ['midday', 'evening', 'night'],
     energyMatch: ['low'],
     meta: 'Sanal Keşif',
-    externalUrl: 'https://www.google.com/maps/@35.0036,135.7785,15z',
+    externalUrl: 'https://www.openstreetmap.org/#map=15/35.0036/135.7785',
   },
   {
     id: 'lr-12',

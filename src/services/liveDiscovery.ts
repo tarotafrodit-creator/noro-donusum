@@ -432,8 +432,8 @@ async function clientPhotonFallback(
 
 interface CacheEntry {
   places: NearbyPlace[];
-  source: 'google' | 'hybrid';
-  googleEnabled: boolean;
+  source: 'tomtom' | 'hybrid';
+  tomtomEnabled: boolean;
   timestamp: number;
 }
 
@@ -445,10 +445,19 @@ export async function fetchNearbyPlaces(
   lon: number,
   radiusKm = 15,
   forceRefresh = false,
-  queryFilter = ''
-): Promise<{ places: NearbyPlace[]; source: 'google' | 'hybrid'; googleEnabled: boolean }> {
+  queryFilter = '',
+  tomtomApiKey = ''
+): Promise<{
+  places: NearbyPlace[];
+  source: 'tomtom' | 'hybrid';
+  tomtomEnabled: boolean;
+  tomtomError?: string;
+}> {
   const clampedKm = Math.max(0.5, Math.min(100, radiusKm));
-  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${clampedKm}_${queryFilter.trim().toLowerCase()}`;
+  const modeTag = tomtomApiKey.trim() ? `tt_${tomtomApiKey.slice(0, 4)}` : 'hyb';
+  const cacheKey = `${modeTag}_${lat.toFixed(3)}_${lon.toFixed(3)}_${clampedKm}_${queryFilter
+    .trim()
+    .toLowerCase()}`;
 
   if (!forceRefresh) {
     const cached = placesCache.get(cacheKey);
@@ -456,36 +465,43 @@ export async function fetchNearbyPlaces(
       return {
         places: cached.places,
         source: cached.source,
-        googleEnabled: cached.googleEnabled,
+        tomtomEnabled: cached.tomtomEnabled,
       };
     }
   }
 
   try {
     const qParam = queryFilter.trim() ? `&q=${encodeURIComponent(queryFilter.trim())}` : '';
+    const headers: Record<string, string> = {};
+    if (tomtomApiKey.trim()) {
+      headers['x-tomtom-key'] = tomtomApiKey.trim();
+    }
+
     const res = await fetchWithTimeout(
       `/api/places?lat=${lat}&lon=${lon}&radiusKm=${clampedKm}${qParam}`,
-      {},
+      { headers },
       9000
     );
     if (res.ok) {
       const json = (await res.json()) as {
-        source?: 'google' | 'hybrid';
-        googleEnabled?: boolean;
+        source?: 'tomtom' | 'hybrid';
+        tomtomEnabled?: boolean;
+        tomtomError?: string;
         places?: NearbyPlace[];
       };
       if (Array.isArray(json.places) && json.places.length > 0) {
         const entry: CacheEntry = {
           places: json.places,
           source: json.source ?? 'hybrid',
-          googleEnabled: Boolean(json.googleEnabled),
+          tomtomEnabled: Boolean(json.tomtomEnabled),
           timestamp: Date.now(),
         };
         placesCache.set(cacheKey, entry);
         return {
           places: entry.places,
           source: entry.source,
-          googleEnabled: entry.googleEnabled,
+          tomtomEnabled: entry.tomtomEnabled,
+          tomtomError: json.tomtomError,
         };
       }
     }
@@ -498,7 +514,7 @@ export async function fetchNearbyPlaces(
     placesCache.set(cacheKey, {
       places: fallbackPlaces,
       source: 'hybrid',
-      googleEnabled: false,
+      tomtomEnabled: false,
       timestamp: Date.now(),
     });
   }
@@ -506,7 +522,7 @@ export async function fetchNearbyPlaces(
   return {
     places: fallbackPlaces,
     source: 'hybrid',
-    googleEnabled: false,
+    tomtomEnabled: false,
   };
 }
 
@@ -570,50 +586,26 @@ export async function fetchLiveTVShows(): Promise<LiveShow[]> {
   }
 }
 
-export function getGoogleMapsPlaceUrl(place: NearbyPlace): string {
-  if (place.googleMapsUri) return place.googleMapsUri;
-  return `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lon}`;
+export function getPlaceMapUrl(place: NearbyPlace): string {
+  if (place.mapUrl) return place.mapUrl;
+  return `https://www.openstreetmap.org/?mlat=${place.lat}&mlon=${place.lon}#map=16/${place.lat}/${place.lon}`;
 }
 
-export function getGoogleMapsEmbedUrl(
+export function getOsmEmbedUrl(
   lat: number,
   lon: number,
-  label?: string,
-  radiusKm = 15
+  radiusKm = 15,
+  markerLat?: number,
+  markerLon?: number
 ): string {
-  const zoom =
-    radiusKm <= 1 ? 15 : radiusKm <= 5 ? 13 : radiusKm <= 20 ? 11 : radiusKm <= 50 ? 10 : 9;
-  if (label) {
-    return `https://maps.google.com/maps?q=${encodeURIComponent(label)}@${lat},${lon}&z=15&hl=tr&output=embed`;
-  }
-  return `https://maps.google.com/maps?q=${lat},${lon}&z=${zoom}&hl=tr&output=embed`;
-}
-
-function getZoomForRadius(radiusKm: number): number {
-  if (radiusKm <= 1) return 15;
-  if (radiusKm <= 3) return 14;
-  if (radiusKm <= 10) return 12;
-  if (radiusKm <= 30) return 11;
-  if (radiusKm <= 60) return 10;
-  return 9;
-}
-
-export function getGoogleMapsSearchEmbedUrl(
-  lat: number,
-  lon: number,
-  searchQuery: string,
-  radiusKm = 15
-): string {
-  const zoom = getZoomForRadius(radiusKm);
-  return `https://maps.google.com/maps?q=${encodeURIComponent(searchQuery)}&ll=${lat},${lon}&z=${zoom}&hl=tr&output=embed`;
-}
-
-export function getGoogleMapsSearchExternalUrl(
-  lat: number,
-  lon: number,
-  searchQuery: string,
-  radiusKm = 15
-): string {
-  const zoom = getZoomForRadius(radiusKm);
-  return `https://www.google.com/maps/search/${encodeURIComponent(searchQuery)}/@${lat},${lon},${zoom}z`;
+  const effectiveKm = markerLat !== undefined ? Math.min(radiusKm, 2) : radiusKm;
+  const deltaLat = Math.max(0.005, (effectiveKm / 111.32) * 0.65);
+  const deltaLon = deltaLat / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  const minLon = (lon - deltaLon).toFixed(5);
+  const minLat = (lat - deltaLat).toFixed(5);
+  const maxLon = (lon + deltaLon).toFixed(5);
+  const maxLat = (lat + deltaLat).toFixed(5);
+  const mLat = markerLat ?? lat;
+  const mLon = markerLon ?? lon;
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${minLon}%2C${minLat}%2C${maxLon}%2C${maxLat}&layer=mapnik&marker=${mLat}%2C${mLon}`;
 }

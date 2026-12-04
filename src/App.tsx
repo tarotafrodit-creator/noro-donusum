@@ -42,6 +42,7 @@ import { NeuroDashboard } from './components/NeuroDashboard';
 import { CrisisModal } from './components/CrisisModal';
 
 const STORAGE_KEY = 'noro_donusum_state_v2';
+const TOMTOM_KEY_STORAGE = 'noro_tomtom_key_v1';
 
 function loadState(): AppState {
   try {
@@ -73,7 +74,14 @@ export function App() {
   const [activeTab, setActiveTab] = useState<'plan' | 'places' | 'explore' | 'neuro'>('plan');
   const [crisisOpen, setCrisisOpen] = useState(false);
   const [loadingLive, setLoadingLive] = useState(false);
-  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [tomtomEnabled, setTomtomEnabled] = useState(false);
+  const [tomtomApiKey, setTomtomApiKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem(TOMTOM_KEY_STORAGE) || '';
+    } catch {
+      return '';
+    }
+  });
   const [toast, setToast] = useState<string | null>(null);
   const swapCountRef = useRef(1);
 
@@ -96,22 +104,24 @@ export function App() {
       targetProfile?: UserProfile,
       targetHabit?: HabitTarget,
       rebuildSchedule = true,
-      forceRefresh = false
+      forceRefresh = false,
+      overrideTomtomKey?: string
     ) => {
       const activeProfile = targetProfile ?? state.profile;
       const activeHabit = targetHabit ?? state.habitTarget;
       const { lat, lon, searchRadiusKm } = activeProfile.location;
+      const activeKey = overrideTomtomKey !== undefined ? overrideTomtomKey : tomtomApiKey;
 
       setLoadingLive(true);
       try {
         const [weather, placeRes, wikiTopics, liveShows] = await Promise.all([
           fetchWeather(lat, lon),
-          fetchNearbyPlaces(lat, lon, searchRadiusKm || 15, forceRefresh),
+          fetchNearbyPlaces(lat, lon, searchRadiusKm || 15, forceRefresh, '', activeKey),
           fetchWikipediaTopics(6),
           fetchLiveTVShows(),
         ]);
 
-        setGoogleEnabled(placeRes.googleEnabled);
+        setTomtomEnabled(placeRes.tomtomEnabled);
 
         setState((prev) => {
           const nextPlaces =
@@ -145,7 +155,7 @@ export function App() {
         setLoadingLive(false);
       }
     },
-    [state.profile, state.habitTarget]
+    [state.profile, state.habitTarget, tomtomApiKey]
   );
 
   useEffect(() => {
@@ -297,14 +307,26 @@ export function App() {
   const handlePlacesUpdated = (
     places: NearbyPlace[],
     loc: LocationProfile,
-    gEnabled: boolean
+    ttEnabled: boolean
   ) => {
-    setGoogleEnabled(gEnabled);
+    setTomtomEnabled(ttEnabled);
     setState((prev) => ({
       ...prev,
       profile: { ...prev.profile, location: loc },
       nearbyPlaces: places,
     }));
+  };
+
+  const handleSaveTomtomKey = (key: string) => {
+    setTomtomApiKey(key);
+    try {
+      if (key) localStorage.setItem(TOMTOM_KEY_STORAGE, key);
+      else localStorage.removeItem(TOMTOM_KEY_STORAGE);
+    } catch {
+      // yoksay
+    }
+    showToast(key ? 'TomTom API anahtarı kaydedildi, mekanlar çekiliyor...' : 'TomTom anahtarı temizlendi.');
+    void refreshLiveSources(state.profile, state.habitTarget, true, true, key);
   };
 
   const handleUpdateFixedBlocks = (blocks: FixedBlock[]) => {
@@ -637,7 +659,9 @@ export function App() {
             <PlacesExplorer
               homeLocation={state.profile.location}
               initialPlaces={state.nearbyPlaces}
-              googleEnabled={googleEnabled}
+              tomtomEnabled={tomtomEnabled}
+              tomtomApiKey={tomtomApiKey}
+              onSaveTomtomKey={handleSaveTomtomKey}
               onAddToPlan={handleAddFromExplorer}
               onSetAsHomeLocation={handleSetAsHomeLocation}
               onPlacesUpdated={handlePlacesUpdated}

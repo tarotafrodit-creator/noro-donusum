@@ -2,7 +2,7 @@ import {
   ALL_CATALOG_ACTIVITIES,
   MEAL_IDEAS,
 } from '../data/activityCatalog';
-import { getGoogleMapsPlaceUrl } from '../services/liveDiscovery';
+import { getPlaceMapUrl } from '../services/liveDiscovery';
 import type {
   ActivityDomain,
   CatalogActivity,
@@ -215,6 +215,7 @@ function makePlaceBlock(
     'Göl & Su Kıyısı': `${distText} ötede ${place.name} var — doğa ve su kıyısı kaçamağı yapmak istemez misin?`,
     'Tarih & Doğa Kaçamağı': `${distText} ötedeki ${place.name} keşfine çık`,
     'Market & Fırın': `${distText} ötedeki ${place.name} noktasına yürüyüp taze bir şeyler al ve kısa hava al`,
+    'Restoran & Yemek': `${distText} ötedeki ${place.name} mekanında keyifli bir yemek molası`,
     'Kitapçı & Kültür': `${distText} ötedeki ${place.name} raflarında yeni kitaplar keşfet`,
     Kütüphane: `${distText} ötedeki ${place.name} içinde sessiz okuma veya odaklanma seansı`,
     'Müze & Sanat': `${distText} ötedeki ${place.name} ziyareti ve kültür keşfi`,
@@ -223,13 +224,12 @@ function makePlaceBlock(
     Manzara: `${distText} ötedeki ${place.name} noktasında yürüyüş ve manzara molası`,
   };
 
-  const ratingPart = place.rating ? ` • ★ ${place.rating.toFixed(1)}` : '';
   const sourceTag =
-    place.source === 'google'
-      ? 'Google Maps Canlı'
+    place.source === 'tomtom'
+      ? 'TomTom Canlı'
       : place.isDayTrip
-      ? 'Çevre Kaçamağı (OSM)'
-      : 'Yakın Çevre (OSM)';
+      ? 'Çevre Kaçamağı'
+      : 'Yakın Çevre';
 
   return {
     id: `plan-${slot.start}-${index}`,
@@ -239,9 +239,9 @@ function makePlaceBlock(
     kind: 'planned',
     domain: 'outdoor_local',
     title: actionByCat[place.category],
-    description: `Konumuna yaklaşık ${distText} mesafede gerçek bir ${place.category.toLowerCase()} noktası. Evdeki tetikleyici ortamdan uzaklaşıp çevreni keşfetmek için harika bir fırsat.`,
-    meta: `${place.category} • ${distText}${ratingPart}`,
-    externalUrl: getGoogleMapsPlaceUrl(place),
+    description: `Konumuna yaklaşık ${distText} mesafede gerçek bir ${place.category.toLowerCase()} noktası${place.address ? ` (${place.address})` : ''}. Evdeki tetikleyici ortamdan uzaklaşıp çevreni keşfetmek için harika bir fırsat.`,
+    meta: `${place.category} • ${distText}`,
+    externalUrl: getPlaceMapUrl(place),
     points: slot.duration >= 60 ? 3 : 2,
     completed: false,
     sourceTag,

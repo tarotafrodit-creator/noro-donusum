@@ -73,6 +73,7 @@ export type PlaceCategory =
   | 'Göl & Su Kıyısı'
   | 'Tarih & Doğa Kaçamağı'
   | 'Market & Fırın'
+  | 'Restoran & Yemek'
   | 'Kitapçı & Kültür'
   | 'Kütüphane'
   | 'Müze & Sanat'
@@ -88,10 +89,9 @@ export interface NearbyPlace {
   lon: number;
   distanceMeters: number;
   isIndoor: boolean;
-  rating?: number;
-  userRatingsTotal?: number;
-  source: 'google' | 'osm';
-  googleMapsUri?: string;
+  address?: string;
+  source: 'tomtom' | 'osm';
+  mapUrl?: string;
   isDayTrip?: boolean;
 }
 
