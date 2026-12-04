@@ -1,14 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   CheckCircle2,
+  Coffee,
   Compass,
+  Dumbbell,
   ExternalLink,
   Home,
+  Landmark,
+  Layers,
+  Map as MapIcon,
   MapPin,
   Navigation,
   Plus,
   Search,
+  ShoppingBag,
+  SlidersHorizontal,
   Star,
+  Trees,
+  Utensils,
+  Waves,
 } from 'lucide-react';
 import {
   fetchNearbyPlaces,
@@ -48,16 +59,21 @@ type PlaceFilter =
 type DistanceFilter = 'all' | 'walk' | 'trip';
 type SortMode = 'featured' | 'nearest' | 'farthest';
 
-const PLACE_FILTERS: { key: PlaceFilter; label: string }[] = [
-  { key: 'all', label: 'Tümü' },
-  { key: 'cafe', label: 'Kafe & Mola' },
-  { key: 'restaurant', label: 'Restoran & Yemek' },
-  { key: 'market', label: 'Market & Fırın' },
-  { key: 'park', label: 'Park & Doğa' },
-  { key: 'lake_beach', label: 'Göl, Plaj & Şelale' },
-  { key: 'library', label: 'Kütüphane & Kitapçı' },
-  { key: 'culture', label: 'Müze, Kale & Tarih' },
-  { key: 'sport', label: 'Spor & Hareket' },
+const PLACE_FILTERS: {
+  key: PlaceFilter;
+  label: string;
+  shortLabel: string;
+  icon: React.ReactNode;
+}[] = [
+  { key: 'all', label: 'Tümü', shortLabel: 'Tümü', icon: <Layers size={22} /> },
+  { key: 'cafe', label: 'Kafe & Mola', shortLabel: 'Kafe', icon: <Coffee size={22} /> },
+  { key: 'restaurant', label: 'Restoran & Yemek', shortLabel: 'Yemek', icon: <Utensils size={22} /> },
+  { key: 'market', label: 'Market & Fırın', shortLabel: 'Market', icon: <ShoppingBag size={22} /> },
+  { key: 'park', label: 'Park & Doğa', shortLabel: 'Park', icon: <Trees size={22} /> },
+  { key: 'lake_beach', label: 'Göl, Plaj & Şelale', shortLabel: 'Göl/Su', icon: <Waves size={22} /> },
+  { key: 'library', label: 'Kütüphane & Kitapçı', shortLabel: 'Kitap', icon: <BookOpen size={22} /> },
+  { key: 'culture', label: 'Müze, Kale & Tarih', shortLabel: 'Tarih', icon: <Landmark size={22} /> },
+  { key: 'sport', label: 'Spor & Hareket', shortLabel: 'Spor', icon: <Dumbbell size={22} /> },
 ];
 
 export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
@@ -79,12 +95,13 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const fetchedCatsRef = useRef<Set<string>>(new Set());
 
-  // Şehir/yer arama state'i
+  const [showRegionDrawer, setShowRegionDrawer] = useState(false);
+  const [showMap, setShowMap] = useState(false);
+
   const [locQuery, setLocQuery] = useState('');
   const [locResults, setLocResults] = useState<LocationProfile[]>([]);
   const [locSearching, setLocSearching] = useState(false);
 
-  // Mekan listesi filtresi & haritada seçili mekan
   const [filter, setFilter] = useState<PlaceFilter>('all');
   const [distanceFilter, setDistanceFilter] = useState<DistanceFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('featured');
@@ -129,7 +146,6 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
 
       if (res.places.length > 0) {
         if (placeKeyword.trim()) {
-          // Metin araması yapıldıysa mevcut listeyle birleştir ki önceki mekanlar da kaybolmasın
           setPlaces((prev) => {
             const seen = new Set(res.places.map((p) => p.name.toLowerCase()));
             const kept = prev.filter((p) => !seen.has(p.name.toLowerCase()));
@@ -343,498 +359,489 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
       durationMinutes: isFar ? 90 : 35,
       meta: `${p.category} • ${dist}`,
       externalUrl: getPlaceMapUrl(p),
-      sourceTag: p.source === 'tomtom' ? 'TomTom Canlı' : 'Mekan Keşfi',
+      sourceTag: p.source === 'google' ? 'Google Places' : p.source === 'tomtom' ? 'TomTom Canlı' : 'Mekan Keşfi',
     };
   };
 
+  const getScoreBars = (p: NearbyPlace): number => {
+    if (p.rating) {
+      return Math.max(1, Math.min(5, Math.round(p.rating)));
+    }
+    return p.distanceMeters <= 2000 ? 4 : 3;
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Üst Kontrol Paneli */}
-      <div className="card">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: 12,
-            flexWrap: 'wrap',
-            marginBottom: 14,
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
-              <MapPin size={20} color="var(--accent-primary)" />
-              <h2 style={{ fontSize: '1.2rem' }}>Mekan & Harita Keşfi</h2>
-              <span className="badge badge-emerald">
-                <CheckCircle2 size={12} /> {providerBadge}
-              </span>
-            </div>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              İster yaşadığın yeri, ister gitmek istediğin başka bir ilçeyi/şehri seç; en yüksek puanlı ve gerçek mekanları keşfet.
-            </p>
-          </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Üst Arama Barı + Konum/Harita Aksiyon Daireleri (Referans Sağ Ekran) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="search-bar-pill" style={{ flex: 1 }}>
+          <Search size={17} color="var(--text-muted)" />
+          <input
+            type="text"
+            value={placeKeyword}
+            onChange={(e) => setPlaceKeyword(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void runScan(exploreLoc, pendingRadiusKm, true)}
+            placeholder="Mekan, göl, park, fırın ara..."
+          />
+          {placeKeyword.trim() && (
+            <button
+              type="button"
+              className="btn btn-dark btn-sm"
+              onClick={() => void runScan(exploreLoc, pendingRadiusKm, true)}
+              disabled={loading}
+            >
+              Ara
+            </button>
+          )}
         </div>
 
-        {/* Şehir / İlçe / Yer Arama + KM Ayarı */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            gap: 14,
-            marginBottom: 14,
-          }}
+        <button
+          type="button"
+          className="icon-circle-btn"
+          onClick={() => setShowRegionDrawer((v) => !v)}
+          title="Bölge ve Yarıçap Ayarları"
+          style={
+            showRegionDrawer
+              ? { backgroundColor: 'var(--dark-surface)', color: 'var(--dark-surface-ink)' }
+              : undefined
+          }
         >
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 12,
-              backgroundColor: 'var(--bg-elevated)',
-              border: '1px solid var(--border)',
-            }}
-          >
-            <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 8 }}>
-              1. İstediğin Bölgeyi Seç (Şu an: {exploreLoc.cityLabel})
-            </div>
+          <SlidersHorizontal size={18} />
+        </button>
 
-            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <button
+          type="button"
+          className="icon-circle-btn"
+          onClick={() => setShowMap((v) => !v)}
+          title="Haritayı Göster / Gizle"
+          style={
+            showMap
+              ? { backgroundColor: 'var(--dark-surface)', color: 'var(--dark-surface-ink)' }
+              : undefined
+          }
+        >
+          <MapIcon size={18} />
+        </button>
+      </div>
+
+      {/* Aktif Bölge & Kaynak Özeti Şeridi */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="badge badge-stone"
+            onClick={() => setShowRegionDrawer((v) => !v)}
+          >
+            <MapPin size={12} color="var(--accent-primary)" />
+            {exploreLoc.cityLabel} •{' '}
+            {pendingRadiusKm < 1 ? `${pendingRadiusKm * 1000} m` : `${pendingRadiusKm} km`}
+          </button>
+          <span className="badge badge-emerald">
+            <CheckCircle2 size={12} /> {providerBadge}
+          </span>
+        </div>
+
+        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+          {filteredPlaces.length} sonuç
+        </span>
+      </div>
+
+      {/* Açılır Bölge & Yarıçap Ayar Paneli */}
+      {showRegionDrawer && (
+        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="search-bar-pill" style={{ flex: 1, minWidth: 200 }}>
+              <MapPin size={15} color="var(--text-muted)" />
               <input
                 type="text"
                 value={locQuery}
                 onChange={(e) => setLocQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void handleSearchCity()}
-                placeholder="Şehir veya ilçe yaz (ör. Tire, Sapanca, Fethiye...)"
-                style={{ flex: 1 }}
+                placeholder="İlçe veya şehir seç (ör. Tire, Sapanca)..."
               />
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-dark btn-sm"
                 onClick={() => void handleSearchCity()}
                 disabled={locSearching}
               >
-                <Search size={15} />
                 {locSearching ? '...' : 'Bul'}
               </button>
             </div>
-
-            {locResults.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
-                {locResults.map((res, idx) => (
-                  <button
-                    key={`${res.lat}-${idx}`}
-                    type="button"
-                    className="chip"
-                    onClick={() => handleSelectLocation(res)}
-                    style={{ justifyContent: 'flex-start' }}
-                  >
-                    <MapPin size={14} /> {res.cityLabel}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {!isSameAsHome && (
-                <>
-                  <button
-                    type="button"
-                    className="chip selected"
-                    onClick={() => handleSelectLocation(homeLocation)}
-                    style={{ padding: '5px 10px', fontSize: '0.78rem' }}
-                  >
-                    <Home size={13} /> Ev Konumuma Dön
-                  </button>
-                  <button
-                    type="button"
-                    className="chip"
-                    onClick={() => onSetAsHomeLocation(exploreLoc)}
-                    style={{ padding: '5px 10px', fontSize: '0.78rem' }}
-                  >
-                    Bunu Ev Konumum Yap
-                  </button>
-                </>
-              )}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleUseGps}>
+              <Compass size={14} /> GPS
+            </button>
+            {!isSameAsHome && (
               <button
                 type="button"
-                className="chip"
-                onClick={handleUseGps}
-                style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                className="btn btn-secondary btn-sm"
+                onClick={() => onSetAsHomeLocation(exploreLoc)}
               >
-                <Compass size={13} /> GPS Konumum
+                <Home size={14} /> Ana Konum Yap
               </button>
-              {POPULAR_TR_LOCATIONS.map((loc) => (
+            )}
+          </div>
+
+          {locResults.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {locResults.map((r) => (
                 <button
-                  key={loc.cityLabel}
+                  key={`${r.lat}-${r.lon}`}
                   type="button"
-                  className={`chip ${exploreLoc.cityLabel === loc.cityLabel ? 'selected' : ''}`}
-                  onClick={() => handleSelectLocation(loc)}
-                  style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                  className="chip chip-coral"
+                  onClick={() => handleSelectLocation(r)}
                 >
-                  {loc.cityLabel}
+                  {r.cityLabel}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {POPULAR_TR_LOCATIONS.map((loc) => (
+              <button
+                key={loc.cityLabel}
+                type="button"
+                className={`chip ${exploreLoc.cityLabel === loc.cityLabel ? 'chip-selected' : ''}`}
+                onClick={() => handleSelectLocation(loc)}
+                style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+              >
+                {loc.cityLabel}
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                marginBottom: 6,
+              }}
+            >
+              <span>Mesafe Yarıçapı</span>
+              <span className="badge badge-accent">
+                {pendingRadiusKm < 1 ? `${pendingRadiusKm * 1000} m` : `${pendingRadiusKm} km`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={100}
+              step={0.5}
+              value={pendingRadiusKm}
+              onChange={(e) => setPendingRadiusKm(Number(e.target.value))}
+              style={{ width: '100%', accentColor: 'var(--accent-primary)' }}
+            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {[0.5, 1, 3, 10, 25, 50, 100].map((km) => (
+                <button
+                  key={km}
+                  type="button"
+                  className={`chip ${pendingRadiusKm === km ? 'chip-selected' : ''}`}
+                  onClick={() => handleQuickRadius(km)}
+                  style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+                >
+                  {km < 1 ? `${km * 1000} m` : `${km} km`}
                 </button>
               ))}
             </div>
           </div>
 
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 12,
-              backgroundColor: 'var(--bg-elevated)',
-              border: '1px solid var(--border)',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
+          <button
+            type="button"
+            className="btn btn-dark"
+            onClick={() => void runScan(exploreLoc, pendingRadiusKm, true)}
+            disabled={loading}
           >
-            <div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 8,
-                }}
-              >
-                <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                  2. Mesafe Yarıçapını Ayarla
-                </span>
-                <span className="badge badge-emerald">
-                  {pendingRadiusKm < 1
-                    ? `${Math.round(pendingRadiusKm * 1000)} m`
-                    : `${pendingRadiusKm} km`}
-                </span>
-              </div>
+            <Search size={16} />
+            {loading
+              ? 'Mekanlar taranıyor...'
+              : `${exploreLoc.cityLabel} Çevresini Tara (${pendingRadiusKm} km)`}
+          </button>
+        </section>
+      )}
 
-              <input
-                type="range"
-                min={0.5}
-                max={100}
-                step={0.5}
-                value={pendingRadiusKm}
-                onChange={(e) => setPendingRadiusKm(Number(e.target.value))}
-                style={{ width: '100%', padding: 0, accentColor: 'var(--accent-primary)' }}
-              />
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                {[0.5, 1, 3, 10, 25, 50, 100].map((km) => (
-                  <button
-                    key={km}
-                    type="button"
-                    className={`chip ${pendingRadiusKm === km ? 'selected' : ''}`}
-                    onClick={() => handleQuickRadius(km)}
-                    style={{ padding: '4px 10px', fontSize: '0.78rem' }}
-                  >
-                    {km < 1 ? `${km * 1000} m` : `${km} km`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void runScan(exploreLoc, pendingRadiusKm, true)}
-              disabled={loading}
-              style={{ width: '100%' }}
-            >
-              <Search size={16} />
-              {loading
-                ? 'Bölge Taranıyor...'
-                : `${exploreLoc.cityLabel} Çevresini Tara (${
-                    pendingRadiusKm < 1 ? `${pendingRadiusKm * 1000} m` : `${pendingRadiusKm} km`
-                  })`}
-            </button>
-          </div>
-        </div>
-
-        {statusMessage && (
-          <div
-            style={{
-              padding: '10px 14px',
-              borderRadius: 10,
-              backgroundColor: 'var(--amber-soft)',
-              color: 'var(--amber)',
-              fontSize: '0.83rem',
-              fontWeight: 600,
-            }}
-          >
-            {statusMessage}
-          </div>
-        )}
-      </div>
-
-      {/* Gömülü OpenStreetMap Haritası */}
-      <div className="card" style={{ padding: 14 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 10,
-            flexWrap: 'wrap',
-            marginBottom: 10,
-          }}
-        >
-          <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>
-            {selectedPlace
-              ? `Haritada Seçili: ${selectedPlace.name} (${
-                  selectedPlace.distanceMeters >= 1000
-                    ? `${(selectedPlace.distanceMeters / 1000).toFixed(1)} km`
-                    : `${selectedPlace.distanceMeters} m`
-                })`
-              : `Harita Görünümü: ${exploreLoc.cityLabel}`}
-          </div>
-          <a
-            href={mapExternalUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="btn btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '0.8rem', textDecoration: 'none' }}
-          >
-            <ExternalLink size={14} />
-            Haritada Büyük Aç
-          </a>
-        </div>
-
-        <iframe
-          title="OpenStreetMap Bölge Haritası"
-          src={mapEmbedUrl}
-          style={{
-            width: '100%',
-            height: 300,
-            border: '1px solid var(--border)',
-            borderRadius: 12,
-          }}
-          loading="lazy"
-        />
-      </div>
-
-      {/* Mekan Filtreleri ve Sonuç Kartları */}
-      <div className="card">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 10,
-            flexWrap: 'wrap',
-            marginBottom: 12,
-          }}
-        >
-          <h3 style={{ fontSize: '1.05rem' }}>
-            Bulunan Mekanlar ({filteredPlaces.length} / {places.length})
-          </h3>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input
-              type="text"
-              value={placeKeyword}
-              onChange={(e) => setPlaceKeyword(e.target.value)}
-              onKeyDown={(e) =>
-                e.key === 'Enter' && void runScan(exploreLoc, pendingRadiusKm, true)
-              }
-              placeholder="Mekan veya tür ara (ör. kaplan, göl, fırın, kafe)..."
-              style={{ minWidth: 220, padding: '8px 12px', fontSize: '0.85rem' }}
-            />
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => void runScan(exploreLoc, pendingRadiusKm, true)}
-              disabled={loading}
-              style={{ padding: '8px 12px', fontSize: '0.82rem' }}
-            >
-              Bölgede Ara
-            </button>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-          {PLACE_FILTERS.map((f) => (
+      {/* Yatay Kaydırılabilir Kategori İkon Kutucukları */}
+      <div className="cat-scroll">
+        {PLACE_FILTERS.map((f) => {
+          const isActive = filter === f.key;
+          const count = categoryCounts[f.key];
+          return (
             <button
               key={f.key}
               type="button"
-              className={`chip ${filter === f.key ? 'selected' : ''}`}
+              className={`cat-tile ${isActive ? 'cat-tile-active' : ''}`}
               onClick={() => void handleSelectFilter(f.key)}
-              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
             >
-              {f.label} ({categoryCounts[f.key]})
+              <div className="cat-tile-box">
+                {f.icon}
+                {count > 0 && <span className="cat-tile-badge">{count}</span>}
+              </div>
+              <span className="cat-tile-label">{f.shortLabel}</span>
             </button>
-          ))}
-        </div>
+          );
+        })}
+      </div>
 
-        {catLoading && (
-          <div style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', marginBottom: 10, fontWeight: 600 }}>
-            "{catLoading}" için bölgedeki gerçek mekanlar Google Places'ten çekiliyor...
-          </div>
-        )}
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {(
-              [
-                { key: 'all', label: 'Tüm Mesafeler' },
-                { key: 'walk', label: 'Yürüme (≤ 2 km)' },
-                { key: 'trip', label: 'Kaçamak (2+ km)' },
-              ] as { key: DistanceFilter; label: string }[]
-            ).map((df) => (
-              <button
-                key={df.key}
-                type="button"
-                className={`chip ${distanceFilter === df.key ? 'selected' : ''}`}
-                onClick={() => setDistanceFilter(df.key)}
-                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
-              >
-                {df.label}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Sırala:
-            </span>
-            {(
-              [
-                { key: 'featured', label: 'En Yüksek Puanlılar (★)' },
-                { key: 'nearest', label: 'En Yakın' },
-                { key: 'farthest', label: 'Uzaktaki Kaçamaklar' },
-              ] as { key: SortMode; label: string }[]
-            ).map((sm) => (
-              <button
-                key={sm.key}
-                type="button"
-                className={`chip ${sortMode === sm.key ? 'selected' : ''}`}
-                onClick={() => setSortMode(sm.key)}
-                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
-              >
-                {sm.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {filteredPlaces.length === 0 ? (
-          <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-            {loading
-              ? 'Mekanlar yükleniyor...'
-              : 'Bu filtrede mekan görünmüyor. Yukarıdan "Bölgeyi Tara" butonuna bas veya yarıçapı genişlet.'}
-          </div>
-        ) : (
+      {/* Açılır Harita Önizlemesi */}
+      {showMap && (
+        <section className="card" style={{ padding: 12 }}>
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
-              gap: 12,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 8,
             }}
           >
-            {filteredPlaces.map((place) => {
-              const distText =
-                place.distanceMeters >= 1000
-                  ? `${(place.distanceMeters / 1000).toFixed(1)} km`
-                  : `${place.distanceMeters} m`;
-              const isSelected = selectedPlace?.id === place.id;
+            <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>
+              {selectedPlace ? selectedPlace.name : exploreLoc.cityLabel}
+            </span>
+            <a
+              href={mapExternalUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-secondary btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              <ExternalLink size={12} /> Haritada Aç
+            </a>
+          </div>
+          <iframe
+            title="Bölge Haritası"
+            src={mapEmbedUrl}
+            style={{
+              width: '100%',
+              height: 230,
+              border: 'none',
+              borderRadius: 16,
+              backgroundColor: 'var(--bg-elevated)',
+            }}
+          />
+        </section>
+      )}
 
-              return (
+      {statusMessage && (
+        <p style={{ fontSize: '0.82rem', color: 'var(--amber)', padding: '0 4px' }}>
+          {statusMessage}
+        </p>
+      )}
+
+      {catLoading && (
+        <p style={{ fontSize: '0.82rem', color: 'var(--accent-primary)', padding: '0 4px' }}>
+          Google Places & Haritadan &quot;{catLoading}&quot; mekanları getiriliyor...
+        </p>
+      )}
+
+      {/* Mesafe & Sıralama Şeridi */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className={`chip ${distanceFilter === 'all' ? 'chip-selected' : ''}`}
+            onClick={() => setDistanceFilter('all')}
+            style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+          >
+            Tümü
+          </button>
+          <button
+            type="button"
+            className={`chip ${distanceFilter === 'walk' ? 'chip-selected' : ''}`}
+            onClick={() => setDistanceFilter('walk')}
+            style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+          >
+            Yürüme
+          </button>
+          <button
+            type="button"
+            className={`chip ${distanceFilter === 'trip' ? 'chip-selected' : ''}`}
+            onClick={() => setDistanceFilter('trip')}
+            style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+          >
+            Kaçamak
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className={`chip ${sortMode === 'featured' ? 'chip-coral' : ''}`}
+            onClick={() => setSortMode('featured')}
+            style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+          >
+            En Puanlı
+          </button>
+          <button
+            type="button"
+            className={`chip ${sortMode === 'nearest' ? 'chip-coral' : ''}`}
+            onClick={() => setSortMode('nearest')}
+            style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+          >
+            En Yakın
+          </button>
+          <button
+            type="button"
+            className={`chip ${sortMode === 'farthest' ? 'chip-coral' : ''}`}
+            onClick={() => setSortMode('farthest')}
+            style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+          >
+            Uzakta
+          </button>
+        </div>
+      </div>
+
+      {/* Mekan Kartları */}
+      {filteredPlaces.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+            Bu filtrede henüz sonuç görünmüyor. Üstten yarıçapı büyütebilir veya &quot;Tümü&quot; seçebilirsin.
+          </p>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {filteredPlaces.map((p) => {
+            const distText =
+              p.distanceMeters >= 1000
+                ? `${(p.distanceMeters / 1000).toFixed(1)} km`
+                : `${p.distanceMeters} m`;
+            const isSelected = selectedPlace?.id === p.id;
+            const bars = getScoreBars(p);
+
+            return (
+              <article
+                key={p.id}
+                className="task-card"
+                style={{
+                  borderColor: isSelected ? 'var(--accent-primary)' : undefined,
+                }}
+              >
                 <div
-                  key={place.id}
                   style={{
-                    padding: 14,
-                    borderRadius: 12,
-                    backgroundColor: isSelected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                    border: `1px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border)'}`,
                     display: 'flex',
-                    flexDirection: 'column',
                     justifyContent: 'space-between',
-                    gap: 10,
+                    alignItems: 'center',
+                    gap: 8,
                   }}
                 >
-                  <div>
+                  <span className="badge badge-stone">{p.category}</span>
+                  <span className="badge badge-accent">{distText}</span>
+                </div>
+
+                <div>
+                  <h3 style={{ fontSize: '1.02rem', fontWeight: 700 }}>{p.name}</h3>
+                  {p.rating && (
                     <div
                       style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        gap: 6,
-                        marginBottom: 6,
+                        gap: 4,
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        color: 'var(--amber)',
+                        marginTop: 3,
                       }}
                     >
-                      <span className="badge badge-accent">{place.category}</span>
-                      <span className="badge badge-amber">{distText}</span>
+                      <Star size={13} fill="currentColor" />
+                      <span>{p.rating.toFixed(1)}</span>
+                      {p.userRatingsTotal ? (
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          ({p.userRatingsTotal} yorum)
+                        </span>
+                      ) : null}
                     </div>
+                  )}
+                  {p.address && (
+                    <p
+                      style={{
+                        fontSize: '0.78rem',
+                        color: 'var(--text-muted)',
+                        marginTop: 4,
+                      }}
+                    >
+                      {p.address}
+                    </p>
+                  )}
+                </div>
 
-                    <div style={{ fontWeight: 700, fontSize: '0.96rem', marginBottom: 4 }}>
-                      {place.name}
+                {/* Alt 5-Bar Skor + Aksiyon Satırı (Referans Kart Stili) */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    paddingTop: 10,
+                    borderTop: '1px solid var(--border)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div className="five-bars" aria-label={`Öneri puanı ${bars}/5`}>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <span
+                          key={n}
+                          className={`five-bar-pill ${n <= bars ? 'filled' : ''}`}
+                        />
+                      ))}
                     </div>
-
-                    {typeof place.rating === 'number' && (
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          color: 'var(--amber)',
-                          marginBottom: 4,
-                        }}
-                      >
-                        <Star size={13} fill="currentColor" />
-                        <span>{place.rating.toFixed(1)}</span>
-                        {typeof place.userRatingsTotal === 'number' && (
-                          <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
-                            ({place.userRatingsTotal} yorum)
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    <div style={{ fontSize: '0.79rem', color: 'var(--text-secondary)' }}>
-                      {place.address
-                        ? place.address
-                        : `${exploreLoc.cityLabel} çevresinde ${distText} mesafede`}
-                    </div>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                      {p.distanceMeters <= 2000 ? 'Yürüme' : 'Kaçamak'}
+                    </span>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 6,
-                      paddingTop: 8,
-                      borderTop: '1px solid var(--border)',
-                    }}
-                  >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <button
                       type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setSelectedPlace(place)}
-                      style={{ padding: '7px 10px', fontSize: '0.78rem' }}
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setSelectedPlace(p);
+                        setShowMap(true);
+                      }}
                     >
-                      <MapPin size={13} /> Haritada Gör
+                      <Navigation size={13} />
                     </button>
                     <a
-                      href={getPlaceMapUrl(place)}
+                      href={getPlaceMapUrl(p)}
                       target="_blank"
                       rel="noreferrer"
-                      className="btn btn-secondary"
-                      style={{ padding: '7px 10px', fontSize: '0.78rem', textDecoration: 'none' }}
+                      className="btn btn-secondary btn-sm"
+                      style={{ textDecoration: 'none' }}
                     >
-                      <Navigation size={13} /> Aç
+                      <ExternalLink size={13} />
                     </a>
                     <button
                       type="button"
-                      className="btn btn-primary"
-                      onClick={() => onAddToPlan(buildAddPayload(place))}
-                      style={{ flex: 1, padding: '7px 10px', fontSize: '0.78rem' }}
+                      className="btn btn-dark btn-sm"
+                      onClick={() => onAddToPlan(buildAddPayload(p))}
                     >
-                      <Plus size={13} /> Plana Ekle
+                      <Plus size={14} /> Plana Ekle
                     </button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

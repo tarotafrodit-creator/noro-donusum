@@ -1,21 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
-  Circle,
-  Clock,
+  BookOpen,
+  CalendarPlus,
+  Check,
   CloudRain,
+  Coffee,
+  Dumbbell,
   ExternalLink,
+  Film,
   Lock,
   MapPin,
   Plus,
   RefreshCw,
   Shuffle,
+  Sliders,
   Sparkles,
   Sun,
   Trash2,
+  Users,
   Utensils,
 } from 'lucide-react';
 import { computeFreeWindows } from '../engine/scheduleBuilder';
+import { SegmentedArcGauge } from './SegmentedArcGauge';
 import type {
   ActivityDomain,
   FixedBlock,
@@ -46,16 +52,55 @@ interface DailyScheduleViewProps {
   onStartNewDay: () => void;
 }
 
-const DOMAIN_BADGE: Record<ActivityDomain, string> = {
-  essential: 'badge-amber',
-  outdoor_local: 'badge-emerald',
-  media: 'badge-indigo',
-  unexpected_home: 'badge-accent',
-  kitchen: 'badge-amber',
-  creative: 'badge-indigo',
-  body_mind: 'badge-emerald',
-  social: 'badge-rose',
-  learn_read: 'badge-accent',
+const DOMAIN_STYLE: Record<
+  ActivityDomain,
+  { bg: string; color: string; icon: React.ReactNode }
+> = {
+  essential: {
+    bg: 'rgba(217, 119, 54, 0.14)',
+    color: 'var(--amber)',
+    icon: <Utensils size={20} />,
+  },
+  outdoor_local: {
+    bg: 'rgba(47, 143, 107, 0.14)',
+    color: 'var(--emerald)',
+    icon: <MapPin size={20} />,
+  },
+  media: {
+    bg: 'rgba(99, 102, 241, 0.13)',
+    color: 'var(--indigo)',
+    icon: <Film size={20} />,
+  },
+  unexpected_home: {
+    bg: 'var(--accent-primary-soft)',
+    color: 'var(--accent-primary)',
+    icon: <Sparkles size={20} />,
+  },
+  kitchen: {
+    bg: 'rgba(217, 119, 54, 0.14)',
+    color: 'var(--amber)',
+    icon: <Coffee size={20} />,
+  },
+  creative: {
+    bg: 'rgba(99, 102, 241, 0.13)',
+    color: 'var(--indigo)',
+    icon: <Sparkles size={20} />,
+  },
+  body_mind: {
+    bg: 'rgba(47, 143, 107, 0.14)',
+    color: 'var(--emerald)',
+    icon: <Dumbbell size={20} />,
+  },
+  social: {
+    bg: 'rgba(217, 91, 91, 0.14)',
+    color: 'var(--rose)',
+    icon: <Users size={20} />,
+  },
+  learn_read: {
+    bg: 'var(--accent-primary-soft)',
+    color: 'var(--accent-primary)',
+    icon: <BookOpen size={20} />,
+  },
 };
 
 export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
@@ -101,7 +146,11 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
     .reduce((s, b) => s + b.points, 0);
   const completionPct =
     totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
-  const thresholdMet = completionPct >= 55;
+
+  const todayFormatted = new Intl.DateTimeFormat('tr-TR', {
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date());
 
   const handleAddCustom = (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,167 +177,214 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Canlı Konum, Hava, Boş Zaman & Başarı Barajı Kartı */}
-      <div className="card">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Üst Yarım Daire Gauge ve Hızlı Bilgi Şeridi */}
+      <section className="card" style={{ padding: '14px 16px 18px' }}>
+        <SegmentedArcGauge
+          earnedPoints={earnedPoints}
+          totalPoints={totalPoints}
+          completionPct={completionPct}
+          dateLabel={`Bugün • ${todayFormatted}`}
+          freeHoursText={`${freeHours} sa ${freeMins} dk`}
+        />
+
+        {/* Konum, Yarıçap & Hava Durumu Pill Şeridi */}
         <div
           style={{
             display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: 12,
             flexWrap: 'wrap',
+            justifyContent: 'center',
+            gap: 8,
+            marginTop: 4,
             marginBottom: 14,
           }}
         >
-          <div>
-            <h2 style={{ fontSize: '1.18rem', marginBottom: 6 }}>
-              Tam Gün Zaman Çizelgen ({profile.wakeTime} – {profile.sleepTime})
-            </h2>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-              <span className="badge badge-accent">
-                <Clock size={13} />
-                Net Boş Zaman: {freeHours} sa {freeMins} dk
-              </span>
-              <span className="badge badge-emerald">
-                <MapPin size={13} />
-                {profile.location.cityLabel} ({nearbyPlaces.length} gerçek mekan)
-              </span>
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: '0.78rem',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <span>Yarıçap:</span>
-                <select
-                  value={profile.location.searchRadiusKm}
-                  onChange={(e) => onChangeRadiusKm(Number(e.target.value))}
-                  style={{ padding: '4px 8px', fontSize: '0.78rem', borderRadius: 8 }}
-                >
-                  <option value={0.5}>500 m (Çok Yakın)</option>
-                  <option value={1}>1 km (Yürüme)</option>
-                  <option value={3}>3 km (Semt)</option>
-                  <option value={10}>10 km (İlçe)</option>
-                  <option value={15}>15 km (Şehir)</option>
-                  <option value={25}>25 km</option>
-                  <option value={50}>50 km (Göl/Doğa)</option>
-                  <option value={100}>100 km (Günübirlik)</option>
-                </select>
-              </label>
-              {weather && (
-                <span className={`badge ${weather.isRainyOrBad ? 'badge-amber' : 'badge-indigo'}`}>
-                  {weather.isRainyOrBad ? <CloudRain size={13} /> : <Sun size={13} />}
-                  {weather.temperature}°C • {weather.description}
-                </span>
-              )}
-              {loadingLive && (
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  Çevre & canlı içerikler güncelleniyor...
-                </span>
-              )}
-            </div>
-          </div>
+          <span className="badge badge-stone">
+            <MapPin size={12} color="var(--accent-primary)" />
+            {profile.location.cityLabel} ({nearbyPlaces.length})
+          </span>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={onRegenerateAll}
-              style={{ padding: '8px 12px', fontSize: '0.82rem' }}
-              title="Tüm boş saatlere yepyeni öneriler ata"
+          <label
+            className="badge badge-stone"
+            style={{ cursor: 'pointer', gap: 4 }}
+          >
+            <span>Yarıçap:</span>
+            <select
+              value={profile.location.searchRadiusKm}
+              onChange={(e) => onChangeRadiusKm(Number(e.target.value))}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                fontWeight: 700,
+                fontSize: '0.74rem',
+                color: 'var(--text-primary)',
+                outline: 'none',
+                cursor: 'pointer',
+              }}
             >
-              <Shuffle size={14} />
-              Günü Yeniden Dağıt
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={onRefreshLive}
-              style={{ padding: '8px 12px', fontSize: '0.82rem' }}
-            >
-              <RefreshCw size={14} />
-              Çevreyi Yenile
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => setShowFixedEditor(!showFixedEditor)}
-              style={{ padding: '8px 12px', fontSize: '0.82rem' }}
-            >
-              <Clock size={14} />
-              Sabit Saatler
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => setShowAddForm(!showAddForm)}
-              style={{ padding: '8px 12px', fontSize: '0.82rem' }}
-            >
-              <Plus size={14} />
-              Özel Blok
-            </button>
-            <button
-              className="btn btn-ghost"
-              onClick={onStartNewDay}
-              style={{ padding: '8px 10px', fontSize: '0.82rem' }}
-            >
-              Yeni Güne Geç
-            </button>
-          </div>
+              <option value={0.5}>500 m</option>
+              <option value={1}>1 km</option>
+              <option value={3}>3 km</option>
+              <option value={10}>10 km</option>
+              <option value={15}>15 km</option>
+              <option value={25}>25 km</option>
+              <option value={50}>50 km</option>
+              <option value={100}>100 km</option>
+            </select>
+          </label>
+
+          {weather && (
+            <span className="badge badge-stone">
+              {weather.isRainyOrBad ? (
+                <CloudRain size={12} color="var(--amber)" />
+              ) : (
+                <Sun size={12} color="var(--accent-primary)" />
+              )}
+              {weather.temperature}°C • {weather.description}
+            </span>
+          )}
         </div>
 
-        {/* Esnek Başarı Barajı */}
+        {/* Referanstaki Tam Genişlik Stone '+' Aksiyon Çubuğu */}
+        <button
+          type="button"
+          className="btn-stone"
+          onClick={() => {
+            setShowAddForm((v) => !v);
+            setShowFixedEditor(false);
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            fontSize: '1.05rem',
+          }}
+          title="Kendi aktiviteni plana ekle"
+        >
+          <Plus size={19} />
+          <span style={{ fontSize: '0.88rem' }}>Plana Kendi Aktiviteni Ekle</span>
+        </button>
+
+        {/* İkincil Hızlı İşlemler */}
         <div
           style={{
             display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 7,
-            fontSize: '0.84rem',
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginTop: 12,
           }}
         >
-          <span>
-            Tamamlanan: <strong>{earnedPoints}</strong> / {totalPoints} Puan ({completionPct}%)
-          </span>
-          <span className={`badge ${thresholdMet ? 'badge-emerald' : 'badge-amber'}`}>
-            {thresholdMet ? (
-              <>
-                <Sparkles size={13} /> %55 Esnek Baraj Aşıldı!
-              </>
-            ) : (
-              'Ödül Barajı: %55'
-            )}
-          </span>
-        </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onRegenerateAll}
+          >
+            <Shuffle size={13} />
+            Günü Yenile
+          </button>
 
-        <div className="progress-track" style={{ height: 11 }}>
-          <div className="progress-fill" style={{ width: `${completionPct}%` }} />
-          <div
-            style={{
-              position: 'absolute',
-              left: '55%',
-              top: 0,
-              bottom: 0,
-              width: 2,
-              backgroundColor: 'var(--amber)',
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onRefreshLive}
+            disabled={loadingLive}
+          >
+            <RefreshCw size={13} className={loadingLive ? 'spinner' : ''} />
+            {loadingLive ? 'Güncelleniyor' : 'Çevreyi Tara'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setShowFixedEditor((v) => !v);
+              setShowAddForm(false);
             }}
-          />
+          >
+            <Sliders size={13} />
+            Sabit Saatler
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onStartNewDay}
+          >
+            <CalendarPlus size={13} />
+            Yeni Gün
+          </button>
         </div>
 
-        {/* Sabit Saat Düzenleyici */}
-        {showFixedEditor && (
-          <div
+        {/* Açılır Özel Aktivite Formu */}
+        {showAddForm && (
+          <form
+            onSubmit={handleAddCustom}
             style={{
-              marginTop: 16,
-              paddingTop: 16,
-              borderTop: '1px solid var(--border)',
+              marginTop: 14,
+              padding: 14,
+              borderRadius: 18,
+              backgroundColor: 'var(--bg-elevated)',
               display: 'flex',
               flexDirection: 'column',
               gap: 10,
             }}
           >
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-              Sabit Meşguliyet Blokları (değiştirince boş saatler otomatik yeniden planlanır)
+            <input
+              className="input"
+              type="text"
+              value={customTitle}
+              onChange={(e) => setCustomTitle(e.target.value)}
+              placeholder="Örn: Sahilde 45 dk yürüyüş veya yeni tarif denemesi"
+            />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                className="input"
+                type="time"
+                value={customStart}
+                onChange={(e) => setCustomStart(e.target.value)}
+                style={{ width: 112 }}
+              />
+              <input
+                className="input"
+                type="time"
+                value={customEnd}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                style={{ width: 112 }}
+              />
+              <select
+                className="select"
+                value={customPoints}
+                onChange={(e) => setCustomPoints(Number(e.target.value) as 1 | 2 | 3)}
+                style={{ flex: 1, minWidth: 100 }}
+              >
+                <option value={1}>+1 Puan</option>
+                <option value={2}>+2 Puan</option>
+                <option value={3}>+3 Puan</option>
+              </select>
+              <button type="submit" className="btn btn-dark">
+                Ekle
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Açılır Sabit Saat Düzenleyici */}
+        {showFixedEditor && (
+          <div
+            style={{
+              marginTop: 14,
+              padding: 14,
+              borderRadius: 18,
+              backgroundColor: 'var(--bg-elevated)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+              Sabit İş / Okul / Rutin Saatleri ({profile.fixedBlocks.length})
             </div>
             {profile.fixedBlocks.map((fb) => (
               <div
@@ -298,226 +394,208 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   padding: '8px 12px',
-                  borderRadius: 10,
-                  backgroundColor: 'var(--bg-elevated)',
+                  borderRadius: 12,
+                  backgroundColor: 'var(--bg-card)',
                 }}
               >
-                <span style={{ fontSize: '0.86rem' }}>
-                  <strong>{fb.title}</strong> ({fb.startTime} – {fb.endTime})
+                <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                  {fb.startTime}–{fb.endTime} • {fb.title}
                 </span>
                 <button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn-ghost"
                   onClick={() =>
-                    onUpdateFixedBlocks(profile.fixedBlocks.filter((item) => item.id !== fb.id))
+                    onUpdateFixedBlocks(profile.fixedBlocks.filter((b) => b.id !== fb.id))
                   }
-                  style={{ padding: 5 }}
+                  style={{ padding: 4 }}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={15} />
                 </button>
               </div>
             ))}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input
+                className="input"
                 type="text"
                 value={newFixTitle}
                 onChange={(e) => setNewFixTitle(e.target.value)}
-                placeholder="Sabit blok adı..."
+                placeholder="Yeni sabit blok (örn: Spor Salonu)"
                 style={{ flex: 1, minWidth: 160 }}
               />
-              <input type="time" value={newFixStart} onChange={(e) => setNewFixStart(e.target.value)} />
-              <input type="time" value={newFixEnd} onChange={(e) => setNewFixEnd(e.target.value)} />
-              <button type="button" className="btn btn-primary" onClick={handleAddFixed}>
-                Ekle & Yenile
+              <input
+                className="input"
+                type="time"
+                value={newFixStart}
+                onChange={(e) => setNewFixStart(e.target.value)}
+                style={{ width: 110 }}
+              />
+              <input
+                className="input"
+                type="time"
+                value={newFixEnd}
+                onChange={(e) => setNewFixEnd(e.target.value)}
+                style={{ width: 110 }}
+              />
+              <button type="button" className="btn btn-dark btn-sm" onClick={handleAddFixed}>
+                Ekle
               </button>
             </div>
           </div>
         )}
+      </section>
 
-        {/* Özel Blok Ekleme Formu */}
-        {showAddForm && (
-          <form
-            onSubmit={handleAddCustom}
-            style={{
-              marginTop: 16,
-              paddingTop: 16,
-              borderTop: '1px solid var(--border)',
-              display: 'flex',
-              gap: 8,
-              flexWrap: 'wrap',
-            }}
-          >
-            <input
-              type="text"
-              value={customTitle}
-              onChange={(e) => setCustomTitle(e.target.value)}
-              placeholder="Örn: Sahilde 45 dk yürüyüş..."
-              style={{ flex: 1, minWidth: 180 }}
-            />
-            <input type="time" value={customStart} onChange={(e) => setCustomStart(e.target.value)} />
-            <input type="time" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} />
-            <select
-              value={customPoints}
-              onChange={(e) => setCustomPoints(Number(e.target.value) as 1 | 2 | 3)}
+      {/* Günlük Zaman Akışı (Minimal Beyaz Kartlar) */}
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {schedule.map((block) => {
+          const isFixed = block.kind === 'fixed';
+          const visual = DOMAIN_STYLE[block.domain];
+
+          return (
+            <article
+              key={block.id}
+              className={`task-card ${block.completed ? 'completed' : ''}`}
+              style={{
+                opacity: isFixed ? 0.78 : block.completed ? 0.85 : 1,
+              }}
             >
-              <option value={1}>1 Puan</option>
-              <option value={2}>2 Puan</option>
-              <option value={3}>3 Puan</option>
-            </select>
-            <button type="submit" className="btn btn-primary">
-              Ekle
-            </button>
-          </form>
-        )}
-      </div>
-
-      {/* Saat Saat Zaman Çizelgesi */}
-      <div className="card" style={{ padding: 18 }}>
-        <div className="timeline-list">
-          {schedule.map((block) => {
-            const isFixed = block.kind === 'fixed';
-            const isEssential = block.kind === 'essential';
-
-            return (
-              <div key={block.id} className="timeline-row">
-                <div className="timeline-time">
-                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
-                    {block.startTime} – {block.endTime}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {block.durationMinutes} dk
-                  </div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                {/* Sol Kategori İkonu */}
+                <div
+                  className="task-avatar"
+                  style={{
+                    backgroundColor: isFixed ? 'var(--bg-elevated)' : visual.bg,
+                    color: isFixed ? 'var(--text-muted)' : visual.color,
+                  }}
+                >
+                  {isFixed ? <Lock size={18} /> : visual.icon}
                 </div>
 
-                <div
-                  className={`timeline-card ${isFixed ? 'fixed' : ''} ${
-                    isEssential ? 'essential' : ''
-                  } ${block.completed ? 'completed' : ''}`}
-                >
+                {/* Orta İçerik */}
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{
                       display: 'flex',
-                      alignItems: 'flex-start',
                       justifyContent: 'space-between',
-                      gap: 10,
+                      alignItems: 'flex-start',
+                      gap: 8,
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flex: 1 }}>
-                      {isFixed ? (
-                        <div style={{ marginTop: 3, color: 'var(--text-muted)' }}>
-                          <Lock size={17} />
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => onToggleBlock(block.id)}
-                          style={{
-                            marginTop: 2,
-                            color: block.completed
-                              ? 'var(--accent-primary)'
-                              : isEssential
-                              ? 'var(--amber)'
-                              : 'var(--text-muted)',
-                            flexShrink: 0,
-                          }}
-                          title={block.completed ? 'Tamamlandı işaretini kaldır' : 'Tamamlandı olarak işaretle'}
-                        >
-                          {block.completed ? <CheckCircle2 size={21} /> : <Circle size={21} />}
-                        </button>
+                    <h3
+                      style={{
+                        fontSize: '0.96rem',
+                        lineHeight: 1.3,
+                        textDecoration: block.completed ? 'line-through' : 'none',
+                      }}
+                    >
+                      {block.title}
+                    </h3>
+
+                    {!isFixed && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleBlock(block.id)}
+                        aria-label={
+                          block.completed ? 'Tamamlandı işaretini kaldır' : 'Tamamlandı işaretle'
+                        }
+                        style={{
+                          flexShrink: 0,
+                          height: 32,
+                          minWidth: 32,
+                          padding: block.points > 0 ? '0 10px' : '0',
+                          borderRadius: 999,
+                          backgroundColor: block.completed
+                            ? 'var(--emerald)'
+                            : 'var(--bg-elevated)',
+                          color: block.completed ? '#ffffff' : 'var(--text-primary)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 4,
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          border: block.completed ? 'none' : '1px solid var(--border)',
+                        }}
+                      >
+                        <Check size={14} strokeWidth={2.5} />
+                        {block.points > 0 && <span>+{block.points}p</span>}
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: '0.77rem',
+                      fontWeight: 600,
+                      color: 'var(--text-muted)',
+                      marginTop: 2,
+                    }}
+                  >
+                    {block.startTime} – {block.endTime} • {block.durationMinutes} dk
+                  </div>
+
+                  <p
+                    style={{
+                      fontSize: '0.83rem',
+                      color: 'var(--text-secondary)',
+                      marginTop: 6,
+                      lineHeight: 1.42,
+                    }}
+                  >
+                    {block.description}
+                  </p>
+
+                  {/* Alt Meta & Aksiyon Satırı */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      marginTop: 10,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span className="badge badge-stone">{block.sourceTag}</span>
+                      {block.meta && (
+                        <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                          {block.meta}
+                        </span>
                       )}
-
-                      <div style={{ flex: 1 }}>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            flexWrap: 'wrap',
-                            marginBottom: 4,
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontWeight: 700,
-                              fontSize: '0.94rem',
-                              textDecoration: block.completed ? 'line-through' : 'none',
-                              opacity: block.completed ? 0.78 : 1,
-                            }}
-                          >
-                            {isEssential && (
-                              <Utensils
-                                size={14}
-                                style={{ display: 'inline', marginRight: 6, color: 'var(--amber)' }}
-                              />
-                            )}
-                            {block.title}
-                          </span>
-                        </div>
-
-                        <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                          {block.description}
-                        </p>
-
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            flexWrap: 'wrap',
-                            marginTop: 8,
-                          }}
-                        >
-                          <span className={`badge ${DOMAIN_BADGE[block.domain]}`}>
-                            {block.sourceTag}
-                          </span>
-                          {block.meta && (
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              {block.meta}
-                            </span>
-                          )}
-                          {block.points > 0 && (
-                            <span className="badge badge-amber">+{block.points} Puan</span>
-                          )}
-                        </div>
-                      </div>
                     </div>
 
                     {!isFixed && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         {block.externalUrl && (
                           <a
                             href={block.externalUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="btn btn-secondary"
-                            style={{ padding: '6px 10px', fontSize: '0.76rem', textDecoration: 'none' }}
-                            title="Haritada veya kaynakta aç"
+                            className="btn btn-secondary btn-sm"
+                            style={{ textDecoration: 'none' }}
                           >
-                            <ExternalLink size={13} />
-                            <span className="hide-mobile">
-                              {block.domain === 'outdoor_local' ? 'Yol Tarifi' : 'Aç'}
-                            </span>
+                            <ExternalLink size={12} />
+                            {block.domain === 'outdoor_local' ? 'Yol Tarifi' : 'Aç'}
                           </a>
                         )}
                         <button
                           type="button"
-                          className="btn btn-secondary"
+                          className="btn btn-secondary btn-sm"
                           onClick={() => onSwapBlock(block.id)}
-                          style={{ padding: '6px 10px', fontSize: '0.76rem' }}
-                          title="Bu saate başka bir fikir öner"
+                          title="Alternatif öner"
                         >
-                          <Shuffle size={13} />
-                          <span className="hide-mobile">Değiştir</span>
+                          <Shuffle size={12} />
+                          Değiştir
                         </button>
                       </div>
                     )}
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      </div>
+            </article>
+          );
+        })}
+      </section>
     </div>
   );
 };

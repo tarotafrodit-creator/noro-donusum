@@ -1,112 +1,99 @@
 import React from 'react';
-import { Brain, Flame, Moon, RotateCcw, Sun } from 'lucide-react';
-import type { ThemeMode } from '../types';
-import { getPhaseInfo } from '../engine/personalization';
+import { Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import { RECOVERY_PHASES } from '../engine/personalization';
 
 interface HeaderProps {
-  theme: ThemeMode;
+  theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onOpenCrisis: () => void;
   onResetOnboarding?: () => void;
   currentPhase: 1 | 2 | 3 | 4;
   cleanDays: number;
   showActions: boolean;
+  screenTitle?: string;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   theme,
   onToggleTheme,
-  onOpenCrisis,
   onResetOnboarding,
   currentPhase,
   cleanDays,
   showActions,
+  screenTitle = 'Nöro-Dönüşüm',
 }) => {
-  const phaseInfo = getPhaseInfo(currentPhase);
+  const phaseInfo = RECOVERY_PHASES.find((p) => p.phase === currentPhase);
+  const shortPhase = phaseInfo ? phaseInfo.title.split(':')[0] : `Faz ${currentPhase}`;
 
   return (
     <header
       style={{
-        borderBottom: '1px solid var(--border)',
-        backgroundColor: 'var(--bg-secondary)',
         position: 'sticky',
         top: 0,
         zIndex: 30,
-        backdropFilter: 'blur(10px)',
+        backgroundColor: 'var(--bg-app)',
+        paddingTop: 'max(10px, env(safe-area-inset-top, 10px))',
       }}
     >
       <div
-        className="container"
         style={{
+          maxWidth: 780,
+          margin: '0 auto',
+          padding: '6px 16px 10px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingTop: 14,
-          paddingBottom: 14,
           gap: 12,
-          flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        {/* Sol Daire Buton: Profil / Kurulum */}
+        {showActions && onResetOnboarding ? (
+          <button
+            type="button"
+            className="icon-circle-btn"
+            onClick={onResetOnboarding}
+            title="Profil ve Hedefleri Düzenle"
+            aria-label="Profil ve Hedefleri Düzenle"
+          >
+            <SlidersHorizontal size={18} />
+          </button>
+        ) : (
+          <div style={{ width: 42, height: 42 }} />
+        )}
+
+        {/* Orta Başlık */}
+        <div style={{ textAlign: 'center', minWidth: 0, flex: 1 }}>
           <div
             style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              backgroundColor: 'var(--accent-soft)',
-              color: 'var(--accent-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              fontFamily: "'Plus Jakarta Sans', sans-serif",
+              fontWeight: 700,
+              fontSize: '1.02rem',
+              letterSpacing: '-0.02em',
+              color: 'var(--text-primary)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
             }}
           >
-            <Brain size={22} />
+            {screenTitle}
           </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h1 style={{ fontSize: '1.12rem', fontWeight: 700 }}>Nöro-Dönüşüm</h1>
-              {showActions && (
-                <span className="badge badge-accent hide-mobile">
-                  Faz {currentPhase}: {phaseInfo.title}
-                </span>
-              )}
-            </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              {showActions
-                ? `${cleanDays}. Gün • Nöroplastisite & Davranışsal Koçluk`
-                : 'Kişiselleştirilmiş Alışkanlık Yeniden Yapılandırma'}
-            </p>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {showActions && (
-            <button className="btn btn-crisis" onClick={onOpenCrisis}>
-              <Flame size={17} />
-              <span>Şimdi İstek Geldi</span>
-            </button>
-          )}
-
-          <button
-            className="btn btn-secondary"
-            onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-            style={{ padding: '10px 12px' }}
-          >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-
-          {showActions && onResetOnboarding && (
-            <button
-              className="btn btn-ghost"
-              onClick={onResetOnboarding}
-              title="Profili yeniden yapılandır"
-              style={{ padding: '10px 10px' }}
-            >
-              <RotateCcw size={17} />
-            </button>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+              {cleanDays}. Gün • {shortPhase}
+            </div>
           )}
         </div>
+
+        {/* Sağ Daire Buton: Tema Değiştir */}
+        <button
+          type="button"
+          className="icon-circle-btn"
+          onClick={onToggleTheme}
+          title={theme === 'dark' ? 'Sıcak Aydınlık Mod' : 'Koyu Mod'}
+          aria-label="Tema Değiştir"
+        >
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
       </div>
     </header>
   );

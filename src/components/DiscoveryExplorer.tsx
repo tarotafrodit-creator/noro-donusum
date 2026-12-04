@@ -1,7 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Compass,
+  BookOpen,
+  ChefHat,
+  Dumbbell,
   ExternalLink,
+  Film,
+  Home,
+  Layers,
+  Palette,
   Plus,
   RefreshCw,
   Search,
@@ -42,14 +48,14 @@ type FilterKey =
   | 'creative'
   | 'body_mind_social';
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'all', label: 'Tümü' },
-  { key: 'media', label: 'Film / Dizi / Belgesel' },
-  { key: 'unexpected_home', label: 'Sıra Dışı Ev ("Çiçek Bak")' },
-  { key: 'kitchen', label: 'Mutfak & Keyif' },
-  { key: 'learn_read', label: 'Kitap & Wikipedia (Canlı)' },
-  { key: 'creative', label: 'Yaratıcılık' },
-  { key: 'body_mind_social', label: 'Beden & Sosyal' },
+const FILTERS: { key: FilterKey; label: string; icon: React.ReactNode }[] = [
+  { key: 'all', label: 'Tümü', icon: <Layers size={22} /> },
+  { key: 'media', label: 'Dizi & Film', icon: <Film size={22} /> },
+  { key: 'unexpected_home', label: 'Ev İlhamı', icon: <Home size={22} /> },
+  { key: 'kitchen', label: 'Mutfak', icon: <ChefHat size={22} /> },
+  { key: 'learn_read', label: 'Bilgi & Kitap', icon: <BookOpen size={22} /> },
+  { key: 'creative', label: 'Yaratıcılık', icon: <Palette size={22} /> },
+  { key: 'body_mind_social', label: 'Beden & Sosyal', icon: <Dumbbell size={22} /> },
 ];
 
 export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
@@ -112,7 +118,7 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
         durationMinutes: Math.round((a.minMinutes + a.maxMinutes) / 2),
         meta: a.meta,
         externalUrl: a.externalUrl,
-        sourceTag: a.meta || 'Kürasyonlu Havuz',
+        sourceTag: a.meta || 'Kürasyon',
       });
     }
 
@@ -142,183 +148,173 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="card">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: 12,
-            flexWrap: 'wrap',
-            marginBottom: 14,
-          }}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Üst Arama Barı + Rastgele İlham / Canlı Yenile */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="search-bar-pill" style={{ flex: 1 }}>
+          <Search size={17} color="var(--text-muted)" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Çiçek bak, dizi, kitap, yemek..."
+          />
+        </div>
+
+        <button
+          type="button"
+          className="icon-circle-btn"
+          onClick={pickRandomSpotlight}
+          title="Rastgele İlham Ver"
         >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-              <Compass size={20} color="var(--accent-primary)" />
-              <h2 style={{ fontSize: '1.2rem' }}>
-                Ev & Kültür Havuzu ({combinedItems.length} Öneri)
-              </h2>
-            </div>
-            <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-              Gerçek film, dizi, belgesel, kitap, canlı Wikipedia konuları ve "kalkıp çiçek bak" tarzı sıra dışı ev aktiviteleri. (Dış mekanlar için <strong>Mekan & Harita Keşfi</strong> sekmesini kullanabilirsin.)
-            </p>
-          </div>
+          <Sparkles size={18} color="var(--accent-primary)" />
+        </button>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" onClick={pickRandomSpotlight}>
-              <Sparkles size={15} />
-              Rastgele İlham Ver
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={onRefreshLive}
-              disabled={loadingLive}
-            >
-              <RefreshCw size={15} />
-              {loadingLive ? 'Çekiliyor...' : 'Wikipedia & Dizileri Yenile'}
-            </button>
-          </div>
-        </div>
+        <button
+          type="button"
+          className="icon-circle-btn"
+          onClick={onRefreshLive}
+          disabled={loadingLive}
+          title="Wikipedia ve Dizileri Yenile"
+        >
+          <RefreshCw size={18} className={loadingLive ? 'spinner' : ''} />
+        </button>
+      </div>
 
-        {spotlight && (
-          <div
-            style={{
-              padding: 16,
-              borderRadius: 14,
-              backgroundColor: 'var(--accent-soft)',
-              border: '1px solid var(--accent-primary)',
-              marginBottom: 14,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 220 }}>
-              <span className="badge badge-accent" style={{ marginBottom: 6 }}>
-                Anlık Sürpriz Öneri • {spotlight.durationMinutes} dk
-              </span>
-              <div style={{ fontWeight: 700, fontSize: '1rem' }}>{spotlight.title}</div>
-              <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                {spotlight.description}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onAddToPlan(spotlight)}
-            >
-              <Plus size={15} /> Bugünkü Plana Ekle
-            </button>
-          </div>
-        )}
-
-        <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
-            <Search
-              size={16}
-              style={{
-                position: 'absolute',
-                left: 12,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--text-muted)',
-              }}
-            />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Örn: çiçek, belgesel, kitap, yemek, çizim..."
-              style={{ width: '100%', paddingLeft: 36 }}
-            />
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {FILTERS.map((f) => (
+      {/* Yatay Kaydırılabilir Kategori İkon Kutucukları */}
+      <div className="cat-scroll">
+        {FILTERS.map((f) => {
+          const active = filter === f.key;
+          return (
             <button
               key={f.key}
               type="button"
-              className={`chip ${filter === f.key ? 'selected' : ''}`}
+              className={`cat-tile ${active ? 'cat-tile-active' : ''}`}
               onClick={() => setFilter(f.key)}
-              style={{ padding: '7px 12px', fontSize: '0.82rem' }}
             >
-              {f.label}
+              <div className="cat-tile-box">{f.icon}</div>
+              <span className="cat-tile-label">{f.label}</span>
             </button>
-          ))}
-        </div>
+          );
+        })}
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-          gap: 14,
-        }}
-      >
-        {filtered.map((item) => (
-          <div
-            key={item.id}
-            className="card"
-            style={{
-              padding: 16,
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              gap: 12,
-            }}
+      {/* Sürpriz İlham Kartı */}
+      {spotlight && (
+        <section
+          className="card"
+          style={{
+            backgroundColor: 'var(--accent-primary-soft)',
+            borderColor: 'var(--accent-primary)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="badge badge-accent">
+              <Sparkles size={12} /> Anlık İlham • {spotlight.durationMinutes} dk
+            </span>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setSpotlight(null)}
+              style={{ fontSize: '0.76rem' }}
+            >
+              Kapat
+            </button>
+          </div>
+          <h3 style={{ fontSize: '1rem' }}>{spotlight.title}</h3>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            {spotlight.description}
+          </p>
+          <button
+            type="button"
+            className="btn btn-dark"
+            onClick={() => onAddToPlan(spotlight)}
           >
-            <div>
+            <Plus size={15} /> Bugünkü Plana Ekle
+          </button>
+        </section>
+      )}
+
+      {/* Öneri Kartları */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {filtered.map((item) => {
+          const energyBars = Math.min(5, item.points + 2);
+
+          return (
+            <article key={item.id} className="task-card">
               <div
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: 6,
-                  marginBottom: 8,
+                  gap: 8,
                 }}
               >
-                <span className="badge badge-accent">{item.sourceTag}</span>
-                <span className="badge badge-amber">
-                  ~{item.durationMinutes} dk • +{item.points} Puan
-                </span>
+                <span className="badge badge-stone">{item.sourceTag}</span>
+                <span className="badge badge-accent">~{item.durationMinutes} dk</span>
               </div>
-              <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 6 }}>
-                {item.title}
-              </h3>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                {item.description}
-              </p>
-            </div>
 
-            <div style={{ display: 'flex', gap: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ flex: 1, padding: '8px 12px', fontSize: '0.82rem' }}
-                onClick={() => onAddToPlan(item)}
+              <div>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: 4 }}>
+                  {item.title}
+                </h3>
+                <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  {item.description}
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingTop: 10,
+                  borderTop: '1px solid var(--border)',
+                  flexWrap: 'wrap',
+                }}
               >
-                <Plus size={14} /> Plana Ekle
-              </button>
-              {item.externalUrl && (
-                <a
-                  href={item.externalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-secondary"
-                  style={{ padding: '8px 12px', fontSize: '0.82rem', textDecoration: 'none' }}
-                >
-                  <ExternalLink size={14} />
-                </a>
-              )}
-            </div>
-          </div>
-        ))}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="five-bars" aria-label={`Etki puanı ${item.points}/3`}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <span
+                        key={n}
+                        className={`five-bar-pill ${n <= energyBars ? 'filled' : ''}`}
+                      />
+                    ))}
+                  </div>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    +{item.points} Puan
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {item.externalUrl && (
+                    <a
+                      href={item.externalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-secondary btn-sm"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <ExternalLink size={13} /> Aç
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-dark btn-sm"
+                    onClick={() => onAddToPlan(item)}
+                  >
+                    <Plus size={14} /> Plana Ekle
+                  </button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </div>
   );

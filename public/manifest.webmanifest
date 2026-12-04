@@ -1,0 +1,20 @@
+{
+  "name": "Nöro-Dönüşüm",
+  "short_name": "Nöro-Dönüşüm",
+  "description": "Kişiselleştirilmiş nöroplastisite, günlük plan ve gerçek mekan keşif asistanı",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F3EC",
+  "theme_color": "#F6F3EC",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

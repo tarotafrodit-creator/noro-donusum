@@ -385,7 +385,7 @@ export function createInitialAppState(): AppState {
   return {
     storageVersion: 2,
     onboarded: false,
-    theme: 'dark',
+    theme: 'light',
     profile: defaultProfile,
     habitTarget: defaultHabit,
     dailyTasks: generateDailyTasks(defaultProfile, defaultHabit),

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Brain,
   Check,
   Clock,
   Compass,
@@ -9,6 +10,7 @@ import {
   MapPin,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -51,7 +53,7 @@ const WORK_OPTIONS: { value: WorkStatus; label: string }[] = [
   { value: 'full_time', label: 'Tam zamanlı iş' },
   { value: 'student', label: 'Öğrenci' },
   { value: 'remote', label: 'Evden çalışma' },
-  { value: 'flexible', label: 'Esnek / Boş zaman ağırlıklı' },
+  { value: 'flexible', label: 'Esnek / Boş zaman' },
 ];
 
 const LOCATION_OPTIONS: { value: PrimaryLocation; label: string }[] = [
@@ -92,6 +94,24 @@ const INTERESTS: InterestArea[] = [
   'Sosyalleşme',
 ];
 
+const ENERGY_OPTIONS: { value: EnergyProfile; label: string; desc: string }[] = [
+  {
+    value: 'balanced',
+    label: 'Dengeli Akış',
+    desc: 'Zihinsel, fiziksel ve dış mekan görevlerini harmanlar.',
+  },
+  {
+    value: 'physical',
+    label: 'Hareket Odaklı',
+    desc: 'Yürüyüş, spor ve dışarı çıkmayı öne alır.',
+  },
+  {
+    value: 'mental',
+    label: 'Sakin & Zihinsel',
+    desc: 'Okuma, müzik, yazma ve sakin rutinlere odaklanır.',
+  },
+];
+
 const HABIT_PRESETS = [
   'Gece aşırı sosyal medya / kısa video kaydırma',
   'Geç saatlerde kontrolsüz abur cubur yeme',
@@ -105,23 +125,20 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   initialRewards,
   onComplete,
 }) => {
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
   const [profile, setProfile] = useState<UserProfile>(initialProfile);
   const [habit, setHabit] = useState<HabitTarget>(initialHabit);
   const [rewards, setRewards] = useState<RewardItem[]>(initialRewards);
 
-  // Sabit blok ekleme state'i
   const [blockTitle, setBlockTitle] = useState('');
   const [blockStart, setBlockStart] = useState('19:00');
   const [blockEnd, setBlockEnd] = useState('20:00');
 
-  // Konum arama state'i
   const [locQuery, setLocQuery] = useState('');
   const [locResults, setLocResults] = useState<LocationProfile[]>([]);
   const [locSearching, setLocSearching] = useState(false);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
 
-  // Ödül ekleme state'i
   const [newRewardTitle, setNewRewardTitle] = useState('');
   const [newRewardType, setNewRewardType] = useState<'Ara Ödül' | 'Ana Ödül'>('Ara Ödül');
 
@@ -214,29 +231,217 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     setNewRewardTitle('');
   };
 
+  /* Karşılama Ekranı (Step 0) */
+  if (step === 0) {
+    return (
+      <div
+        style={{
+          maxWidth: 520,
+          margin: '0 auto',
+          padding: '18px 16px 40px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 20,
+        }}
+      >
+        {/* Yumuşak Sıcak İllüstrasyon Kartı */}
+        <div
+          className="card"
+          style={{
+            width: '100%',
+            padding: '28px 20px',
+            borderRadius: 30,
+            background:
+              'radial-gradient(circle at 50% 30%, rgba(242, 139, 91, 0.24), var(--bg-card) 72%)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 18,
+            position: 'relative',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              width: '100%',
+              gap: 8,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                border: '1px solid var(--border)',
+                borderRadius: 999,
+                padding: '7px 13px',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                boxShadow: 'var(--shadow-sm)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <MapPin size={14} color="var(--accent-primary)" />
+              Gerçek Mekanlar
+            </span>
+
+            <span
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                border: '1px solid var(--border)',
+                borderRadius: 999,
+                padding: '7px 13px',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                boxShadow: 'var(--shadow-sm)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <ShieldCheck size={14} color="var(--emerald)" />
+              15 dk Kriz Kalkanı
+            </span>
+          </div>
+
+          <div
+            style={{
+              width: 112,
+              height: 112,
+              borderRadius: 32,
+              backgroundColor: 'var(--dark-surface)',
+              color: 'var(--dark-surface-ink)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: 'var(--shadow-md)',
+              margin: '6px 0',
+            }}
+          >
+            <Brain size={54} color="#F28B5B" strokeWidth={1.9} />
+          </div>
+
+          <span
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              border: '1px solid var(--border)',
+              borderRadius: 999,
+              padding: '7px 14px',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              boxShadow: 'var(--shadow-sm)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Sparkles size={14} color="var(--accent-primary)" />
+            %55 Esnek Ödül Sistemi
+          </span>
+        </div>
+
+        <div style={{ textAlign: 'center', padding: '0 8px' }}>
+          <h1
+            style={{
+              fontSize: '2.05rem',
+              lineHeight: 1.12,
+              fontWeight: 800,
+              marginBottom: 10,
+            }}
+          >
+            Günün, Yeniden Tasarlandı.
+          </h1>
+          <p
+            style={{
+              color: 'var(--text-secondary)',
+              fontSize: '0.94rem',
+              maxWidth: 380,
+              margin: '0 auto',
+            }}
+          >
+            Amaçsız kaydırma yerine bulunduğun yere, hava durumuna ve saatine göre gerçekçi bir yaşam planı.
+          </p>
+        </div>
+
+        {/* Minimal İlerleme Noktaları */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span
+            style={{
+              width: 18,
+              height: 6,
+              borderRadius: 99,
+              backgroundColor: 'var(--text-primary)',
+            }}
+          />
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 99,
+              backgroundColor: 'var(--border-strong)',
+            }}
+          />
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 99,
+              backgroundColor: 'var(--border-strong)',
+            }}
+          />
+        </div>
+
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-dark"
+            onClick={() => setStep(1)}
+            style={{ width: '100%', padding: '15px 20px', fontSize: '1rem' }}
+          >
+            Hemen Başla
+            <ArrowRight size={18} />
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => onComplete(profile, habit, rewards)}
+            style={{ width: '100%', fontSize: '0.86rem' }}
+          >
+            <Sparkles size={15} />
+            Varsayılanlarla Hızlı Başla
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const progress = (step / 5) * 100;
 
   return (
     <div
-      className="container"
       style={{
-        maxWidth: 780,
-        paddingTop: 32,
-        paddingBottom: 60,
+        maxWidth: 720,
+        margin: '0 auto',
+        padding: '12px 16px 56px',
       }}
     >
-      <div style={{ marginBottom: 22 }}>
+      <div style={{ marginBottom: 16 }}>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: 10,
+            marginBottom: 8,
           }}
         >
           <span className="badge badge-accent">Adım {step} / 5</span>
-          <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-            Tam Gün Boş Zaman & Yaşam Mimarisi Kurulumu
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+            Kişisel Gün Mimarisi
           </span>
         </div>
         <div className="progress-track">
@@ -244,16 +449,15 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         </div>
       </div>
 
-      <div className="card" style={{ padding: 28 }}>
+      <div className="card" style={{ padding: '22px 20px' }}>
         {step === 1 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
+              <h2 style={{ fontSize: '1.3rem', marginBottom: 4 }}>
                 1. Hedef Alışkanlık & Tetikleyiciler
               </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-                Azaltmak istediğin davranışı ve seni en çok neyin tetiklediğini belirle;
-                ardından günündeki tüm boş zamanı buna göre yeniden tasarlayacağız.
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                Azaltmak istediğin davranışı ve seni neyin tetiklediğini seç.
               </p>
             </div>
 
@@ -261,7 +465,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               <label
                 style={{
                   display: 'block',
-                  fontSize: '0.85rem',
+                  fontSize: '0.84rem',
                   fontWeight: 600,
                   marginBottom: 8,
                   color: 'var(--text-secondary)',
@@ -270,20 +474,20 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 Hedef Davranış
               </label>
               <input
+                className="input"
                 type="text"
                 value={habit.habitName}
                 onChange={(e) => setHabit({ ...habit, habitName: e.target.value })}
-                placeholder="Örn: Boş zamanlarımda amaçsızca video/sosyal medya kaydırmak"
-                style={{ width: '100%' }}
+                placeholder="Örn: Boş zamanlarımda amaçsızca video kaydırmak"
               />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                 {HABIT_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    className={`chip ${habit.habitName === preset ? 'selected' : ''}`}
+                    className={`chip ${habit.habitName === preset ? 'chip-selected' : ''}`}
                     onClick={() => setHabit({ ...habit, habitName: preset })}
-                    style={{ fontSize: '0.82rem', padding: '7px 12px' }}
+                    style={{ fontSize: '0.8rem', padding: '7px 12px' }}
                   >
                     {preset}
                   </button>
@@ -292,7 +496,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             </div>
 
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
                 En sık hangi duygu tetikliyor?
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -300,7 +504,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <button
                     key={em}
                     type="button"
-                    className={`chip ${habit.triggerEmotions.includes(em) ? 'selected' : ''}`}
+                    className={`chip ${habit.triggerEmotions.includes(em) ? 'chip-selected' : ''}`}
                     onClick={() =>
                       setHabit({
                         ...habit,
@@ -315,15 +519,17 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             </div>
 
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Tetiklenmenin gerçekleştiği temel ortam / zaman
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Hangi ortam / anda istek yükseliyor?
               </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {ENVIRONMENTS.map((env) => (
                   <button
                     key={env}
                     type="button"
-                    className={`chip ${habit.triggerEnvironments.includes(env) ? 'selected' : ''}`}
+                    className={`chip ${
+                      habit.triggerEnvironments.includes(env) ? 'chip-selected' : ''
+                    }`}
                     onClick={() =>
                       setHabit({
                         ...habit,
@@ -335,21 +541,28 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Günün en riskli pencereleri
+              </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {RISK_WINDOWS.map((w) => (
+                {RISK_WINDOWS.map((win) => (
                   <button
-                    key={w.value}
+                    key={win.value}
                     type="button"
-                    className={`chip ${profile.highRiskWindows.includes(w.value) ? 'selected' : ''}`}
+                    className={`chip ${
+                      profile.highRiskWindows.includes(win.value) ? 'chip-selected' : ''
+                    }`}
                     onClick={() =>
                       setProfile({
                         ...profile,
-                        highRiskWindows: toggleItem(profile.highRiskWindows, w.value),
+                        highRiskWindows: toggleItem(profile.highRiskWindows, win.value),
                       })
                     }
-                    style={{ fontSize: '0.82rem', padding: '7px 12px' }}
                   >
-                    {w.label}
+                    {win.label}
                   </button>
                 ))}
               </div>
@@ -359,70 +572,25 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
         {step === 2 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
-                <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
-                  2. Uyku & Sabit Zaman Blokları
-                </h2>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-                  Sabit iş, okul veya yol saatlerini çıkar; kalan tüm boş zamanını tek tek planlayalım.
-                </p>
-              </div>
-              <div className="badge badge-emerald" style={{ padding: '8px 12px', fontSize: '0.84rem' }}>
-                <Clock size={15} />
-                Net Boş Zaman: {freeHours} sa {freeMins} dk
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                gap: 12,
-              }}
-            >
-              <div>
-                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 6 }}>
-                  Uyanma Saati
-                </label>
-                <input
-                  type="time"
-                  value={profile.wakeTime}
-                  onChange={(e) => setProfile({ ...profile, wakeTime: e.target.value })}
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 6 }}>
-                  Uyuma Saati
-                </label>
-                <input
-                  type="time"
-                  value={profile.sleepTime}
-                  onChange={(e) => setProfile({ ...profile, sleepTime: e.target.value })}
-                  style={{ width: '100%' }}
-                />
-              </div>
+            <div>
+              <h2 style={{ fontSize: '1.3rem', marginBottom: 4 }}>
+                2. Günlük Tempo & Sabit Saatler
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                Sabit iş/okul saatlerin dışında kalan net boş zamanına göre plan üretiriz.
+              </p>
             </div>
 
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Günlük Sabit Program Şablonu (seçince saatler otomatik dolar)
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Çalışma / Yaşam Düzenin
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {WORK_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
-                    className={`chip ${profile.workStatus === opt.value ? 'selected' : ''}`}
+                    className={`chip ${profile.workStatus === opt.value ? 'chip-selected' : ''}`}
                     onClick={() => handleWorkStatusSelect(opt.value)}
                   >
                     {opt.label}
@@ -431,74 +599,110 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               </div>
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 6 }}>
+                  Uyanış Saati
+                </label>
+                <input
+                  className="input"
+                  type="time"
+                  value={profile.wakeTime}
+                  onChange={(e) => setProfile({ ...profile, wakeTime: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 6 }}>
+                  Uyku Saati
+                </label>
+                <input
+                  className="input"
+                  type="time"
+                  value={profile.sleepTime}
+                  onChange={(e) => setProfile({ ...profile, sleepTime: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 16,
+                backgroundColor: 'var(--bg-elevated)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <Clock size={18} color="var(--accent-primary)" />
+              <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+                Planlanabilir Net Boş Zaman: {freeHours} saat {freeMins} dakika
+              </span>
+            </div>
+
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Sabit Meşguliyetlerin ({profile.fixedBlocks.length} blok)
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Sabit Saatlerin ({profile.fixedBlocks.length})
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
-                {profile.fixedBlocks.length === 0 ? (
-                  <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                    Sabit blok yok — uyanma ile uyuma arasındaki tüm gün planlanacak!
-                  </p>
-                ) : (
-                  profile.fixedBlocks.map((b) => (
-                    <div
-                      key={b.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 12px',
-                        borderRadius: 10,
-                        backgroundColor: 'var(--bg-elevated)',
-                        border: '1px solid var(--border)',
-                        gap: 10,
-                      }}
+                {profile.fixedBlocks.map((fb) => (
+                  <div
+                    key={fb.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '10px 12px',
+                      borderRadius: 14,
+                      backgroundColor: 'var(--bg-elevated)',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+                      {fb.startTime}–{fb.endTime} • {fb.title}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() =>
+                        setProfile((prev) => ({
+                          ...prev,
+                          fixedBlocks: prev.fixedBlocks.filter((b) => b.id !== fb.id),
+                        }))
+                      }
+                      style={{ padding: 4 }}
                     >
-                      <div>
-                        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{b.title}</span>
-                        <span style={{ marginLeft: 10, fontSize: '0.82rem', color: 'var(--accent-primary)' }}>
-                          {b.startTime} – {b.endTime}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() =>
-                          setProfile((prev) => ({
-                            ...prev,
-                            fixedBlocks: prev.fixedBlocks.filter((item) => item.id !== b.id),
-                          }))
-                        }
-                        style={{ padding: 6 }}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  ))
-                )}
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input
+                  className="input"
                   type="text"
                   value={blockTitle}
                   onChange={(e) => setBlockTitle(e.target.value)}
-                  placeholder="Yeni sabit blok (ör. Akşam Kursu / Spor)"
+                  placeholder="Sabit blok ekle (örn: Mesai / Ders)"
                   style={{ flex: 1, minWidth: 180 }}
                 />
                 <input
+                  className="input"
                   type="time"
                   value={blockStart}
                   onChange={(e) => setBlockStart(e.target.value)}
+                  style={{ width: 112 }}
                 />
                 <input
+                  className="input"
                   type="time"
                   value={blockEnd}
                   onChange={(e) => setBlockEnd(e.target.value)}
+                  style={{ width: 112 }}
                 />
                 <button type="button" className="btn btn-secondary" onClick={handleAddFixedBlock}>
-                  <Plus size={15} /> Ekle
+                  <Plus size={15} />
+                  Ekle
                 </button>
               </div>
             </div>
@@ -508,98 +712,88 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         {step === 3 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
-                3. Konum & Çevresel Keşif
+              <h2 style={{ fontSize: '1.3rem', marginBottom: 4 }}>
+                3. Konumun & Keşif Yarıçapı
               </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-                Yaşadığın semt/şehirdeki gerçek parkları, kütüphaneleri, kafeleri, müzeleri ve anlık hava durumunu çekip boş saatlerine yerleştireceğiz.
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                Gerçek park, göl, müze, kafe ve fırın önerileri konumuna göre getirilir.
               </p>
             </div>
 
             <div
               style={{
-                padding: '12px 16px',
-                borderRadius: 12,
-                backgroundColor: 'var(--accent-soft)',
-                border: '1px solid var(--accent-primary)',
+                padding: '14px 16px',
+                borderRadius: 16,
+                backgroundColor: 'var(--bg-elevated)',
                 display: 'flex',
-                alignItems: 'center',
                 justifyContent: 'space-between',
-                flexWrap: 'wrap',
+                alignItems: 'center',
                 gap: 10,
+                flexWrap: 'wrap',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <MapPin size={18} color="var(--accent-primary)" />
-                <div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                    Seçili Konum
-                  </div>
-                  <div style={{ fontWeight: 700 }}>{profile.location.cityLabel}</div>
-                </div>
+                <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                  Seçili Konum: {profile.location.cityLabel}
+                </span>
               </div>
-              <button type="button" className="btn btn-primary" onClick={handleUseGps}>
-                <Compass size={16} />
-                Konumumu Bul (GPS)
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleUseGps}>
+                <Compass size={14} />
+                GPS ile Bul
               </button>
             </div>
 
             {gpsStatus && (
-              <p style={{ fontSize: '0.82rem', color: 'var(--amber)' }}>{gpsStatus}</p>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{gpsStatus}</p>
+            )}
+
+            <div className="search-bar-pill">
+              <Search size={17} color="var(--text-muted)" />
+              <input
+                type="text"
+                value={locQuery}
+                onChange={(e) => setLocQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSearchLocation()}
+                placeholder="Şehir veya ilçe ara (ör. Tire, Kadıköy, Sapanca...)"
+              />
+              <button
+                type="button"
+                className="btn btn-dark btn-sm"
+                onClick={handleSearchLocation}
+                disabled={locSearching}
+              >
+                {locSearching ? '...' : 'Bul'}
+              </button>
+            </div>
+
+            {locResults.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {locResults.map((res) => (
+                  <button
+                    key={`${res.lat}-${res.lon}`}
+                    type="button"
+                    className="chip chip-coral"
+                    onClick={() => {
+                      setProfile((prev) => ({
+                        ...prev,
+                        location: {
+                          ...res,
+                          searchRadiusKm: prev.location.searchRadiusKm || 15,
+                        },
+                      }));
+                      setLocResults([]);
+                    }}
+                  >
+                    <MapPin size={13} />
+                    {res.cityLabel}
+                  </button>
+                ))}
+              </div>
             )}
 
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Şehir veya İlçe Ara
-              </p>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  type="text"
-                  value={locQuery}
-                  onChange={(e) => setLocQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSearchLocation()}
-                  placeholder="Örn: Üsküdar, Kızılay, Alsancak, Eskişehir..."
-                  style={{ flex: 1 }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleSearchLocation}
-                  disabled={locSearching}
-                >
-                  <Search size={15} />
-                  {locSearching ? 'Aranıyor...' : 'Ara'}
-                </button>
-              </div>
-
-              {locResults.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
-                  {locResults.map((res, i) => (
-                    <button
-                      key={`${res.lat}-${i}`}
-                      type="button"
-                      className="chip"
-                      onClick={() => {
-                        setProfile((prev) => ({
-                          ...prev,
-                          location: {
-                            ...res,
-                            searchRadiusKm: prev.location.searchRadiusKm || 15,
-                          },
-                        }));
-                        setLocResults([]);
-                      }}
-                      style={{ justifyContent: 'flex-start' }}
-                    >
-                      <MapPin size={14} /> {res.cityLabel}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
                 Hızlı Şehir Seçimi
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -608,7 +802,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     key={loc.cityLabel}
                     type="button"
                     className={`chip ${
-                      profile.location.cityLabel === loc.cityLabel ? 'selected' : ''
+                      profile.location.cityLabel === loc.cityLabel ? 'chip-selected' : ''
                     }`}
                     onClick={() =>
                       setProfile((prev) => ({
@@ -626,13 +820,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               </div>
             </div>
 
-            {/* Keşif Mesafesi (KM) Seçici */}
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 12,
+                borderRadius: 16,
                 backgroundColor: 'var(--bg-elevated)',
-                border: '1px solid var(--border)',
               }}
             >
               <div
@@ -641,18 +833,15 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   marginBottom: 8,
-                  gap: 8,
-                  flexWrap: 'wrap',
                 }}
               >
-                <span style={{ fontSize: '0.88rem', fontWeight: 700 }}>
+                <span style={{ fontSize: '0.86rem', fontWeight: 700 }}>
                   Keşif Mesafesi (Yarıçap)
                 </span>
                 <span className="badge badge-accent">
                   {profile.location.searchRadiusKm < 1
                     ? `${Math.round(profile.location.searchRadiusKm * 1000)} m`
-                    : `${profile.location.searchRadiusKm} km`}{' '}
-                  yarıçap
+                    : `${profile.location.searchRadiusKm} km`}
                 </span>
               </div>
 
@@ -671,7 +860,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     },
                   }))
                 }
-                style={{ width: '100%', padding: 0, accentColor: 'var(--accent-primary)' }}
+                style={{ width: '100%', accentColor: 'var(--accent-primary)' }}
               />
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
@@ -680,7 +869,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     key={km}
                     type="button"
                     className={`chip ${
-                      profile.location.searchRadiusKm === km ? 'selected' : ''
+                      profile.location.searchRadiusKm === km ? 'chip-selected' : ''
                     }`}
                     onClick={() =>
                       setProfile((prev) => ({
@@ -694,18 +883,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </button>
                 ))}
               </div>
-
-              <p style={{ fontSize: '0.79rem', color: 'var(--text-secondary)', marginTop: 8 }}>
-                {profile.location.searchRadiusKm <= 2
-                  ? 'Yürüme mesafesindeki market, fırın, mahalle parkları ve yakın kafeler önerilecek.'
-                  : profile.location.searchRadiusKm < 15
-                  ? 'Yakın çevredeki market/parklara ek olarak semt kütüphaneleri, müzeler ve spor alanları dahil edilir.'
-                  : 'Hem 100m–2km yürüme keşifleri (market/fırın/park) hem de göller, tabiat parkları, şelaleler ve günübirlik kaçamaklar dahil!'}
-              </p>
             </div>
 
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
                 Boş zamanlarının çoğunu nerede geçiriyorsun?
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -713,7 +894,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <button
                     key={opt.value}
                     type="button"
-                    className={`chip ${profile.primaryLocation === opt.value ? 'selected' : ''}`}
+                    className={`chip ${profile.primaryLocation === opt.value ? 'chip-selected' : ''}`}
                     onClick={() => setProfile({ ...profile, primaryLocation: opt.value })}
                   >
                     {opt.label}
@@ -727,10 +908,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         {step === 4 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
-                4. Temel Öz-Bakım, İlgi Alanları & Enerji
+              <h2 style={{ fontSize: '1.3rem', marginBottom: 4 }}>
+                4. Öz-Bakım, İlgi Alanları & Enerji
               </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
                 Yemek saatleri, uyku hazırlığı ve seni besleyen alanları ekleyelim.
               </p>
             </div>
@@ -748,9 +929,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 alignItems: 'center',
                 gap: 12,
                 padding: '14px 16px',
-                borderRadius: 12,
+                borderRadius: 16,
                 backgroundColor: profile.includeMealsAndBasics
-                  ? 'var(--accent-soft)'
+                  ? 'var(--accent-primary-soft)'
                   : 'var(--bg-elevated)',
                 border: `1px solid ${
                   profile.includeMealsAndBasics ? 'var(--accent-primary)' : 'var(--border)'
@@ -762,7 +943,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 style={{
                   width: 22,
                   height: 22,
-                  borderRadius: 6,
+                  borderRadius: 7,
                   backgroundColor: profile.includeMealsAndBasics
                     ? 'var(--accent-primary)'
                     : 'transparent',
@@ -770,32 +951,32 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: 'var(--accent-text)',
+                  color: '#ffffff',
                   flexShrink: 0,
                 }}
               >
                 {profile.includeMealsAndBasics && <Check size={14} />}
               </div>
               <div>
-                <div style={{ fontWeight: 700, fontSize: '0.93rem' }}>
-                  Kahvaltı, Öğle/Akşam Yemeği ve Uyku Hazırlığını Planıma Dahil Et
+                <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                  Öğünler ve Uyku Hazırlığını Planıma Dahil Et
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Her öğün bloğunda pratik yemek fikri de otomatik önerilir; temel öz-bakım atlanmaz.
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Kahvaltı, öğle/akşam yemeği ve gevşeme rutinleri atlanmaz.
                 </div>
               </div>
             </button>
 
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Öncelik vermek istediğin alanlar (sistem yine de sürpriz fikirler sunacak)
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Öncelik vermek istediğin alanlar
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {INTERESTS.map((item) => (
                   <button
                     key={item}
                     type="button"
-                    className={`chip ${profile.interests.includes(item) ? 'selected' : ''}`}
+                    className={`chip ${profile.interests.includes(item) ? 'chip-selected' : ''}`}
                     onClick={() =>
                       setProfile({
                         ...profile,
@@ -810,24 +991,34 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             </div>
 
             <div>
-              <p style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8 }}>
-                Gün sonunda hangi yorgunluk daha ağır basıyor?
+              <p style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Enerji Profilin
               </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {(
-                  [
-                    { value: 'mental', label: 'Zihinsel yorgunluk (ekran/odak yorgunluğu)' },
-                    { value: 'physical', label: 'Fiziksel yorgunluk' },
-                    { value: 'balanced', label: 'Dengeli / Değişken' },
-                  ] as { value: EnergyProfile; label: string }[]
-                ).map((e) => (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {ENERGY_OPTIONS.map((opt) => (
                   <button
-                    key={e.value}
+                    key={opt.value}
                     type="button"
-                    className={`chip ${profile.energyProfile === e.value ? 'selected' : ''}`}
-                    onClick={() => setProfile({ ...profile, energyProfile: e.value })}
+                    onClick={() => setProfile({ ...profile, energyProfile: opt.value })}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 16,
+                      textAlign: 'left',
+                      backgroundColor:
+                        profile.energyProfile === opt.value
+                          ? 'var(--accent-primary-soft)'
+                          : 'var(--bg-elevated)',
+                      border: `1px solid ${
+                        profile.energyProfile === opt.value
+                          ? 'var(--accent-primary)'
+                          : 'var(--border)'
+                      }`,
+                    }}
                   >
-                    {e.label}
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{opt.label}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      {opt.desc}
+                    </div>
                   </button>
                 ))}
               </div>
@@ -838,41 +1029,40 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         {step === 5 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <h2 style={{ fontSize: '1.38rem', marginBottom: 6 }}>
-                5. Ödül Kataloğu Kurulumu
+              <h2 style={{ fontSize: '1.3rem', marginBottom: 4 }}>
+                5. Kişisel Ödül Menün
               </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-                Planlanan blokların sadece <strong>%55'ini</strong> tamamlaman ödül kilidini açmak için yeterli.
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                Günlük %55 barajını geçtiğinde kendini suçluluk duymadan ödüllendir.
               </p>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {rewards.map((rew) => (
                 <div
                   key={rew.id}
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
                     justifyContent: 'space-between',
+                    alignItems: 'center',
                     padding: '12px 14px',
-                    borderRadius: 12,
+                    borderRadius: 16,
                     backgroundColor: 'var(--bg-elevated)',
-                    border: '1px solid var(--border)',
-                    gap: 12,
+                    gap: 10,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Gift size={18} color="var(--amber)" />
+                    <Gift size={18} color="var(--accent-primary)" />
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>{rew.title}</div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{rew.title}</div>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                         {rew.type} • {rew.requiredPoints} Puan
                       </div>
                     </div>
                   </div>
                   <button
                     type="button"
-                    className="btn btn-ghost"
+                    className="btn-ghost"
                     onClick={() => setRewards(rewards.filter((r) => r.id !== rew.id))}
                     style={{ padding: 6 }}
                   >
@@ -884,15 +1074,18 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input
+                className="input"
                 type="text"
                 value={newRewardTitle}
                 onChange={(e) => setNewRewardTitle(e.target.value)}
-                placeholder="Yeni ödül ekle (ör. Sevdiğim kitapçıda kahve)"
-                style={{ flex: 1, minWidth: 200 }}
+                placeholder="Yeni ödül ekle (ör. Sevdiğim yerde kahve)"
+                style={{ flex: 1, minWidth: 190 }}
               />
               <select
+                className="select"
                 value={newRewardType}
                 onChange={(e) => setNewRewardType(e.target.value as 'Ara Ödül' | 'Ana Ödül')}
+                style={{ width: 160 }}
               >
                 <option value="Ara Ödül">Ara Ödül (6 Puan)</option>
                 <option value="Ana Ödül">Ana Ödül (30 Puan)</option>
@@ -910,42 +1103,34 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginTop: 28,
-            paddingTop: 18,
+            marginTop: 24,
+            paddingTop: 16,
             borderTop: '1px solid var(--border)',
-            flexWrap: 'wrap',
             gap: 10,
           }}
         >
-          {step > 1 ? (
-            <button type="button" className="btn btn-secondary" onClick={() => setStep(step - 1)}>
-              <ArrowLeft size={16} />
-              Geri
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => onComplete(profile, habit, rewards)}
-            >
-              <Sparkles size={16} />
-              Varsayılanlarla Hızlı Başla
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setStep(step - 1)}
+          >
+            <ArrowLeft size={16} />
+            Geri
+          </button>
 
           {step < 5 ? (
-            <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>
+            <button type="button" className="btn btn-dark" onClick={() => setStep(step + 1)}>
               Devam Et
               <ArrowRight size={16} />
             </button>
           ) : (
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-dark"
               onClick={() => onComplete(profile, habit, rewards)}
             >
               <Check size={16} />
-              Tam Gün Planımı Oluştur
+              Planımı Oluştur
             </button>
           )}
         </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Brain, Calendar, Compass, Gift, MapPin } from 'lucide-react';
+import { Gift } from 'lucide-react';
 import type {
   AppState,
   CravingLog,
@@ -30,6 +30,7 @@ import {
   fetchWikipediaTopics,
 } from './services/liveDiscovery';
 import { Header } from './components/Header';
+import { BottomNav, type AppTab } from './components/BottomNav';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { DailyScheduleView } from './components/DailyScheduleView';
 import { PlacesExplorer } from './components/PlacesExplorer';
@@ -42,6 +43,7 @@ import { NeuroDashboard } from './components/NeuroDashboard';
 import { CrisisModal } from './components/CrisisModal';
 
 const STORAGE_KEY = 'noro_donusum_state_v2';
+const WARM_UI_FLAG = 'noro_theme_v3_warm';
 
 function loadState(): AppState {
   try {
@@ -50,9 +52,17 @@ function loadState(): AppState {
     const parsed = JSON.parse(raw) as Partial<AppState>;
     const base = createInitialAppState();
     if (!parsed || parsed.storageVersion !== 2) return base;
+
+    let theme = parsed.theme ?? base.theme;
+    if (!localStorage.getItem(WARM_UI_FLAG)) {
+      theme = 'light';
+      localStorage.setItem(WARM_UI_FLAG, '1');
+    }
+
     return {
       ...base,
       ...parsed,
+      theme,
       profile: {
         ...base.profile,
         ...(parsed.profile ?? {}),
@@ -70,7 +80,7 @@ function loadState(): AppState {
 
 export function App() {
   const [state, setState] = useState<AppState>(loadState);
-  const [activeTab, setActiveTab] = useState<'plan' | 'places' | 'explore' | 'neuro'>('plan');
+  const [activeTab, setActiveTab] = useState<AppTab>('plan');
   const [crisisOpen, setCrisisOpen] = useState(false);
   const [loadingLive, setLoadingLive] = useState(false);
   const [providerLabel, setProviderLabel] = useState('Çevre Keşfi');
@@ -79,6 +89,10 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', state.theme === 'dark' ? '#151412' : '#F6F3EC');
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -523,6 +537,22 @@ export function App() {
   const dailyCompletionPct =
     totalPoints > 0 ? Math.round((earnedToday / totalPoints) * 100) : 0;
 
+  const unlockedRewardsCount = state.rewards.filter(
+    (rew) =>
+      !rew.redeemed &&
+      (rew.unlocked ||
+        (state.metrics.totalPointsEarned >= rew.requiredPoints &&
+          dailyCompletionPct >= rew.requiredCompletionRate) ||
+        state.metrics.totalPointsEarned >= rew.requiredPoints + 4)
+  ).length;
+
+  const tabTitles: Record<AppTab, string> = {
+    plan: 'Planım',
+    places: 'Mekan Keşfi',
+    discover: 'Aktivite Keşfi',
+    neuro: 'Gelişim & Ödüller',
+  };
+
   return (
     <div className="app-shell">
       <Header
@@ -533,6 +563,7 @@ export function App() {
         currentPhase={state.metrics.currentPhase}
         cleanDays={state.metrics.cleanDays}
         showActions={state.onboarded}
+        screenTitle={state.onboarded ? tabTitles[activeTab] : 'Nöro-Dönüşüm'}
       />
 
       {!state.onboarded ? (
@@ -543,49 +574,36 @@ export function App() {
           onComplete={handleCompleteOnboarding}
         />
       ) : (
-        <main className="container" style={{ paddingTop: 24, paddingBottom: 56, flex: 1 }}>
-          {/* 4 Sekmeli Navigasyon */}
-          <div
-            style={{
-              display: 'flex',
-              gap: 10,
-              marginBottom: 22,
-              flexWrap: 'wrap',
-            }}
-          >
-            <button
-              className={`btn ${activeTab === 'plan' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setActiveTab('plan')}
-            >
-              <Calendar size={17} />
-              Tam Gün Planım
-            </button>
-            <button
-              className={`btn ${activeTab === 'places' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setActiveTab('places')}
-            >
-              <MapPin size={17} />
-              Mekan & Harita Keşfi
-            </button>
-            <button
-              className={`btn ${activeTab === 'explore' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setActiveTab('explore')}
-            >
-              <Compass size={17} />
-              Ev & Kültür Havuzu
-            </button>
-            <button
-              className={`btn ${activeTab === 'neuro' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setActiveTab('neuro')}
-            >
-              <Brain size={17} />
-              Nöro-Adaptasyon & Fazlar
-            </button>
-          </div>
+        <>
+          <main className="main-content">
+            {activeTab === 'plan' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {unlockedRewardsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('neuro')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '12px 16px',
+                      borderRadius: 18,
+                      backgroundColor: 'var(--emerald-soft)',
+                      border: '1px solid var(--emerald)',
+                      color: 'var(--emerald)',
+                      fontWeight: 700,
+                      fontSize: '0.86rem',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <Gift size={16} />
+                      {unlockedRewardsCount} ödülünün kilidi açıldı!
+                    </span>
+                    <span>Gelişim & Ödüller →</span>
+                  </button>
+                )}
 
-          {activeTab === 'plan' ? (
-            <div className="plan-grid">
-              <div>
                 <DailyScheduleView
                   profile={state.profile}
                   schedule={state.schedule}
@@ -604,14 +622,40 @@ export function App() {
                   onStartNewDay={handleStartNewDay}
                 />
               </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            ) : activeTab === 'places' ? (
+              <PlacesExplorer
+                homeLocation={state.profile.location}
+                initialPlaces={state.nearbyPlaces}
+                providerLabel={providerLabel}
+                onAddToPlan={handleAddFromExplorer}
+                onSetAsHomeLocation={handleSetAsHomeLocation}
+                onPlacesUpdated={handlePlacesUpdated}
+              />
+            ) : activeTab === 'discover' ? (
+              <DiscoveryExplorer
+                wikiTopics={state.wikiTopics}
+                liveShows={state.liveShows}
+                loadingLive={loadingLive}
+                onRefreshLive={() =>
+                  void refreshLiveSources(state.profile, state.habitTarget, false, true)
+                }
+                onAddToPlan={handleAddFromExplorer}
+              />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <RewardsPanel
                   rewards={state.rewards}
                   totalPointsEarned={state.metrics.totalPointsEarned}
                   dailyCompletionPct={dailyCompletionPct}
                   onRedeemReward={handleRedeemReward}
                   onAddReward={handleAddReward}
+                />
+
+                <NeuroDashboard
+                  metrics={state.metrics}
+                  cravingLogs={state.cravingLogs}
+                  todayCompletionPct={dailyCompletionPct}
+                  onRecordLapse={handleRecordLapse}
                 />
 
                 <div className="card" style={{ padding: 18 }}>
@@ -628,39 +672,22 @@ export function App() {
                   </p>
                   <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                     Ortamlar:{' '}
-                    <strong>{state.habitTarget.triggerEnvironments.join(', ') || 'Belirtilmedi'}</strong>
+                    <strong>
+                      {state.habitTarget.triggerEnvironments.join(', ') || 'Belirtilmedi'}
+                    </strong>
                   </p>
                 </div>
               </div>
-            </div>
-          ) : activeTab === 'places' ? (
-            <PlacesExplorer
-              homeLocation={state.profile.location}
-              initialPlaces={state.nearbyPlaces}
-              providerLabel={providerLabel}
-              onAddToPlan={handleAddFromExplorer}
-              onSetAsHomeLocation={handleSetAsHomeLocation}
-              onPlacesUpdated={handlePlacesUpdated}
-            />
-          ) : activeTab === 'explore' ? (
-            <DiscoveryExplorer
-              wikiTopics={state.wikiTopics}
-              liveShows={state.liveShows}
-              loadingLive={loadingLive}
-              onRefreshLive={() =>
-                void refreshLiveSources(state.profile, state.habitTarget, false, true)
-              }
-              onAddToPlan={handleAddFromExplorer}
-            />
-          ) : (
-            <NeuroDashboard
-              metrics={state.metrics}
-              cravingLogs={state.cravingLogs}
-              todayCompletionPct={dailyCompletionPct}
-              onRecordLapse={handleRecordLapse}
-            />
-          )}
-        </main>
+            )}
+          </main>
+
+          <BottomNav
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            onOpenCrisis={() => setCrisisOpen(true)}
+            unlockedRewardsCount={unlockedRewardsCount}
+          />
+        </>
       )}
 
       {crisisOpen && (
@@ -676,17 +703,19 @@ export function App() {
         <div
           style={{
             position: 'fixed',
-            bottom: 22,
-            right: 22,
+            bottom: state.onboarded ? 94 : 22,
+            left: '50%',
+            transform: 'translateX(-50%)',
             zIndex: 60,
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--accent-primary)',
-            color: 'var(--text-primary)',
-            padding: '12px 18px',
-            borderRadius: 12,
+            backgroundColor: 'var(--dark-surface)',
+            color: 'var(--dark-surface-ink)',
+            padding: '11px 18px',
+            borderRadius: 999,
             boxShadow: 'var(--shadow-md)',
-            fontSize: '0.88rem',
+            fontSize: '0.84rem',
             fontWeight: 600,
+            maxWidth: 'calc(100% - 32px)',
+            textAlign: 'center',
           }}
         >
           {toast}
