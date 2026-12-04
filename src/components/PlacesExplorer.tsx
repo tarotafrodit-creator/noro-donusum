@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Compass,
   ExternalLink,
@@ -36,23 +36,23 @@ interface PlacesExplorerProps {
 
 type PlaceFilter =
   | 'all'
-  | 'near'
-  | 'far'
-  | 'market'
+  | 'lake_beach'
   | 'park'
   | 'cafe'
-  | 'culture'
-  | 'library';
+  | 'market'
+  | 'library'
+  | 'culture';
+
+type DistanceFilter = 'all' | 'walk' | 'trip';
 
 const PLACE_FILTERS: { key: PlaceFilter; label: string }[] = [
   { key: 'all', label: 'Tümü' },
-  { key: 'near', label: 'Yakınım (≤ 2 km • Market, Fırın, Park)' },
-  { key: 'far', label: 'Göl & Doğa Kaçamakları (2+ km)' },
-  { key: 'market', label: 'Market & Fırın' },
-  { key: 'park', label: 'Park & Doğa' },
+  { key: 'lake_beach', label: 'Göl, Plaj & Şelale' },
+  { key: 'park', label: 'Park & Tabiat' },
   { key: 'cafe', label: 'Kafe & Mola' },
-  { key: 'culture', label: 'Müze & Tarih' },
+  { key: 'market', label: 'Market & Fırın' },
   { key: 'library', label: 'Kütüphane & Kitapçı' },
+  { key: 'culture', label: 'Müze, Kale & Tarih' },
 ];
 
 export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
@@ -80,12 +80,19 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
 
   // Mekan listesi filtresi & haritada seçili mekan
   const [filter, setFilter] = useState<PlaceFilter>('all');
+  const [distanceFilter, setDistanceFilter] = useState<DistanceFilter>('all');
   const [placeKeyword, setPlaceKeyword] = useState('');
   const [selectedPlace, setSelectedPlace] = useState<NearbyPlace | null>(null);
 
   const isSameAsHome =
     Math.abs(exploreLoc.lat - homeLocation.lat) < 0.005 &&
     Math.abs(exploreLoc.lon - homeLocation.lon) < 0.005;
+
+  useEffect(() => {
+    if (isSameAsHome && initialPlaces.length > 0 && places.length === 0) {
+      setPlaces(initialPlaces);
+    }
+  }, [initialPlaces, isSameAsHome, places.length]);
 
   const runScan = async (
     targetLoc: LocationProfile,
@@ -182,22 +189,49 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
     void runScan(nextLoc, km, false);
   };
 
+  const matchesCategoryFilter = (p: NearbyPlace, f: PlaceFilter): boolean => {
+    if (f === 'all') return true;
+    if (f === 'lake_beach') return p.category === 'Göl & Su Kıyısı';
+    if (f === 'park') return p.category === 'Park & Doğa' || p.category === 'Manzara';
+    if (f === 'cafe') return p.category === 'Kafe & Mola';
+    if (f === 'market') return p.category === 'Market & Fırın';
+    if (f === 'library') return p.category === 'Kütüphane' || p.category === 'Kitapçı & Kültür';
+    if (f === 'culture') return p.category === 'Müze & Sanat' || p.category === 'Tarih & Doğa Kaçamağı';
+    return true;
+  };
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<PlaceFilter, number> = {
+      all: places.length,
+      lake_beach: 0,
+      park: 0,
+      cafe: 0,
+      market: 0,
+      library: 0,
+      culture: 0,
+    };
+    for (const p of places) {
+      for (const f of PLACE_FILTERS) {
+        if (f.key !== 'all' && matchesCategoryFilter(p, f.key)) {
+          counts[f.key] += 1;
+        }
+      }
+    }
+    return counts;
+  }, [places]);
+
   const filteredPlaces = useMemo(() => {
     const kw = placeKeyword.trim().toLowerCase();
     return places.filter((p) => {
       if (kw && !p.name.toLowerCase().includes(kw) && !p.category.toLowerCase().includes(kw)) {
         return false;
       }
-      if (filter === 'near') return p.distanceMeters <= 2000;
-      if (filter === 'far') return p.distanceMeters > 2000;
-      if (filter === 'market') return p.category === 'Market & Fırın';
-      if (filter === 'park') return p.category === 'Park & Doğa' || p.category === 'Göl & Su Kıyısı' || p.category === 'Manzara';
-      if (filter === 'cafe') return p.category === 'Kafe & Mola';
-      if (filter === 'culture') return p.category === 'Müze & Sanat' || p.category === 'Tarih & Doğa Kaçamağı';
-      if (filter === 'library') return p.category === 'Kütüphane' || p.category === 'Kitapçı & Kültür';
+      if (!matchesCategoryFilter(p, filter)) return false;
+      if (distanceFilter === 'walk' && p.distanceMeters > 2000) return false;
+      if (distanceFilter === 'trip' && p.distanceMeters <= 2000) return false;
       return true;
     });
-  }, [places, filter, placeKeyword]);
+  }, [places, filter, distanceFilter, placeKeyword]);
 
   const mapEmbedUrl = selectedPlace
     ? getGoogleMapsEmbedUrl(selectedPlace.lat, selectedPlace.lon, selectedPlace.name)
@@ -552,7 +586,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
           />
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
           {PLACE_FILTERS.map((f) => (
             <button
               key={f.key}
@@ -561,7 +595,27 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
               onClick={() => setFilter(f.key)}
               style={{ padding: '6px 12px', fontSize: '0.8rem' }}
             >
-              {f.label}
+              {f.label} ({categoryCounts[f.key]})
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 16 }}>
+          {(
+            [
+              { key: 'all', label: 'Tüm Mesafeler' },
+              { key: 'walk', label: 'Yürüme (≤ 2 km)' },
+              { key: 'trip', label: 'Kaçamak (2+ km)' },
+            ] as { key: DistanceFilter; label: string }[]
+          ).map((df) => (
+            <button
+              key={df.key}
+              type="button"
+              className={`chip ${distanceFilter === df.key ? 'selected' : ''}`}
+              onClick={() => setDistanceFilter(df.key)}
+              style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+            >
+              {df.label}
             </button>
           ))}
         </div>
