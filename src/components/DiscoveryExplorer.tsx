@@ -30,17 +30,20 @@ export interface ExplorerAddPayload {
 
 interface DiscoveryExplorerProps {
   cityLabel: string;
+  searchRadiusKm: number;
   nearbyPlaces: NearbyPlace[];
   wikiTopics: WikiTopic[];
   liveShows: LiveShow[];
   loadingLive: boolean;
+  onChangeRadiusKm: (km: number) => void;
   onRefreshLive: () => void;
   onAddToPlan: (item: ExplorerAddPayload) => void;
 }
 
 type FilterKey =
   | 'all'
-  | 'outdoor_local'
+  | 'near_local'
+  | 'far_nature'
   | 'media'
   | 'unexpected_home'
   | 'kitchen'
@@ -50,7 +53,8 @@ type FilterKey =
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: 'Tümü' },
-  { key: 'outdoor_local', label: 'Çevrendeki Mekanlar (Canlı)' },
+  { key: 'near_local', label: 'Yakınım (≤ 2 km • Market, Park, Kafe)' },
+  { key: 'far_nature', label: 'Doğa & Göl Kaçamakları (2+ km)' },
   { key: 'media', label: 'Film / Dizi / Belgesel' },
   { key: 'unexpected_home', label: 'Sıra Dışı Ev ("Çiçek Bak")' },
   { key: 'kitchen', label: 'Mutfak & Keyif' },
@@ -61,10 +65,12 @@ const FILTERS: { key: FilterKey; label: string }[] = [
 
 export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
   cityLabel,
+  searchRadiusKm,
   nearbyPlaces,
   wikiTopics,
   liveShows,
   loadingLive,
+  onChangeRadiusKm,
   onRefreshLive,
   onAddToPlan,
 }) => {
@@ -80,17 +86,27 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
         p.distanceMeters >= 1000
           ? `${(p.distanceMeters / 1000).toFixed(1)} km`
           : `${p.distanceMeters} m`;
+      const ratingPart = p.rating ? ` • ★ ${p.rating.toFixed(1)}` : '';
+      const isFar = p.distanceMeters > 2000;
+
+      const title =
+        p.category === 'Göl & Su Kıyısı'
+          ? `${dist} ötede ${p.name} var — doğa kaçamağı ister misin?`
+          : p.category === 'Market & Fırın'
+          ? `${dist} ötedeki ${p.name} noktasına yürüyüş`
+          : `${dist} ötede: ${p.name} (${p.category})`;
+
       items.push({
         id: p.id,
-        filterGroup: 'outdoor_local',
-        title: `${p.name} (${p.category})`,
-        description: `${cityLabel} çevresinde sana ${dist} mesafede gerçek nokta. Ev dışına çıkıp hava ve ortam değiştirmek için ideal.`,
+        filterGroup: isFar ? 'far_nature' : 'near_local',
+        title,
+        description: `${cityLabel} çevresinde sana ${dist} mesafede gerçek bir ${p.category.toLowerCase()} noktası${ratingPart}. Tek tıkla Google Maps yol tarifini açabilirsin.`,
         domain: 'outdoor_local',
-        points: 2,
-        durationMinutes: 45,
-        meta: `${p.category} • ${dist}`,
+        points: isFar ? 3 : 2,
+        durationMinutes: isFar ? 90 : 35,
+        meta: `${p.category} • ${dist}${ratingPart}`,
         externalUrl: getGoogleMapsPlaceUrl(p),
-        sourceTag: 'OpenStreetMap Canlı',
+        sourceTag: p.source === 'google' ? 'Google Maps Canlı' : isFar ? 'Çevre Kaçamağı' : 'Yakın Çevre',
       });
     }
 
@@ -114,7 +130,7 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
         id: `show-${s.title}`,
         filterGroup: 'media',
         title: `Dizi Önerisi (1 Bölüm): ${s.title}`,
-        description: `Türler: ${s.genres.join(', ') || 'Genel'}${s.rating ? ` • IMDb/TVMaze Puanı: ${s.rating}/10` : ''}`,
+        description: `Türler: ${s.genres.join(', ') || 'Genel'}${s.rating ? ` • Puan: ${s.rating}/10` : ''}`,
         domain: 'media',
         points: 2,
         durationMinutes: s.runtime,
@@ -190,7 +206,7 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
               </h2>
             </div>
             <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-              {cityLabel} çevresindeki gerçek mekanlar, canlı dizi/Wikipedia önerileri, belgeseller, kitaplar ve aklına bile gelmeyecek ev aktiviteleri tek yerde.
+              {cityLabel} için <strong>{searchRadiusKm < 1 ? `${searchRadiusKm * 1000} m` : `${searchRadiusKm} km`}</strong> yarıçapındaki gerçek mekanlar ({nearbyPlaces.length} yer), canlı dizi/Wikipedia önerileri ve ev içi fikirler.
             </p>
           </div>
 
@@ -206,8 +222,60 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
               disabled={loadingLive}
             >
               <RefreshCw size={15} />
-              {loadingLive ? 'Yükleniyor...' : 'Canlı Kaynakları Yenile'}
+              {loadingLive ? 'Çekiliyor...' : 'Canlı Kaynakları Yenile'}
             </button>
+          </div>
+        </div>
+
+        {/* KM Yarıçapı Kaydırıcı & Hızlı Seçim */}
+        <div
+          style={{
+            padding: '12px 14px',
+            borderRadius: 12,
+            backgroundColor: 'var(--bg-elevated)',
+            border: '1px solid var(--border)',
+            marginBottom: 14,
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginBottom: 6,
+            }}
+          >
+            <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>
+              Çevre Arama Mesafesi (100 m marketten 100 km göl/doğa kaçamaklarına)
+            </span>
+            <span className="badge badge-emerald">
+              <MapPin size={12} />{' '}
+              {searchRadiusKm < 1 ? `${Math.round(searchRadiusKm * 1000)} m` : `${searchRadiusKm} km`}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.5}
+            max={100}
+            step={0.5}
+            value={searchRadiusKm}
+            onChange={(e) => onChangeRadiusKm(Number(e.target.value))}
+            style={{ width: '100%', padding: 0, accentColor: 'var(--accent-primary)' }}
+          />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {[0.5, 1, 3, 10, 25, 50, 100].map((km) => (
+              <button
+                key={km}
+                type="button"
+                className={`chip ${searchRadiusKm === km ? 'selected' : ''}`}
+                onClick={() => onChangeRadiusKm(km)}
+                style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+              >
+                {km < 1 ? `${km * 1000} m` : `${km} km`}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -261,7 +329,7 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Örn: çiçek, belgesel, kütüphane, park, kitap, yemek..."
+              placeholder="Örn: göl, market, fırın, çiçek, belgesel, kütüphane, park..."
               style={{ width: '100%', paddingLeft: 36 }}
             />
           </div>
@@ -345,6 +413,7 @@ export const DiscoveryExplorer: React.FC<DiscoveryExplorerProps> = ({
                   style={{ padding: '8px 12px', fontSize: '0.82rem', textDecoration: 'none' }}
                 >
                   <ExternalLink size={14} />
+                  {item.domain === 'outdoor_local' && <span>Google Maps</span>}
                 </a>
               )}
             </div>

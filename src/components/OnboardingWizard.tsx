@@ -182,7 +182,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         const label = await reverseGeocode(latitude, longitude);
         setProfile((prev) => ({
           ...prev,
-          location: { cityLabel: label, lat: latitude, lon: longitude },
+          location: {
+            cityLabel: label,
+            lat: latitude,
+            lon: longitude,
+            searchRadiusKm: prev.location.searchRadiusKm || 15,
+          },
         }));
         setGpsStatus(`Konum ayarlandı: ${label}`);
       },
@@ -575,7 +580,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                       type="button"
                       className="chip"
                       onClick={() => {
-                        setProfile((prev) => ({ ...prev, location: res }));
+                        setProfile((prev) => ({
+                          ...prev,
+                          location: {
+                            ...res,
+                            searchRadiusKm: prev.location.searchRadiusKm || 15,
+                          },
+                        }));
                         setLocResults([]);
                       }}
                       style={{ justifyContent: 'flex-start' }}
@@ -599,12 +610,98 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     className={`chip ${
                       profile.location.cityLabel === loc.cityLabel ? 'selected' : ''
                     }`}
-                    onClick={() => setProfile((prev) => ({ ...prev, location: loc }))}
+                    onClick={() =>
+                      setProfile((prev) => ({
+                        ...prev,
+                        location: {
+                          ...loc,
+                          searchRadiusKm: prev.location.searchRadiusKm || loc.searchRadiusKm,
+                        },
+                      }))
+                    }
                   >
                     {loc.cityLabel}
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Keşif Mesafesi (KM) Seçici */}
+            <div
+              style={{
+                padding: '14px 16px',
+                borderRadius: 12,
+                backgroundColor: 'var(--bg-elevated)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 8,
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span style={{ fontSize: '0.88rem', fontWeight: 700 }}>
+                  Keşif Mesafesi (Yarıçap)
+                </span>
+                <span className="badge badge-accent">
+                  {profile.location.searchRadiusKm < 1
+                    ? `${Math.round(profile.location.searchRadiusKm * 1000)} m`
+                    : `${profile.location.searchRadiusKm} km`}{' '}
+                  yarıçap
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min={0.5}
+                max={100}
+                step={0.5}
+                value={profile.location.searchRadiusKm}
+                onChange={(e) =>
+                  setProfile((prev) => ({
+                    ...prev,
+                    location: {
+                      ...prev.location,
+                      searchRadiusKm: Number(e.target.value),
+                    },
+                  }))
+                }
+                style={{ width: '100%', padding: 0, accentColor: 'var(--accent-primary)' }}
+              />
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                {[0.5, 2, 5, 15, 30, 50, 100].map((km) => (
+                  <button
+                    key={km}
+                    type="button"
+                    className={`chip ${
+                      profile.location.searchRadiusKm === km ? 'selected' : ''
+                    }`}
+                    onClick={() =>
+                      setProfile((prev) => ({
+                        ...prev,
+                        location: { ...prev.location, searchRadiusKm: km },
+                      }))
+                    }
+                    style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                  >
+                    {km < 1 ? `${km * 1000} m` : `${km} km`}
+                  </button>
+                ))}
+              </div>
+
+              <p style={{ fontSize: '0.79rem', color: 'var(--text-secondary)', marginTop: 8 }}>
+                {profile.location.searchRadiusKm <= 2
+                  ? 'Yürüme mesafesindeki market, fırın, mahalle parkları ve yakın kafeler önerilecek.'
+                  : profile.location.searchRadiusKm < 15
+                  ? 'Yakın çevredeki market/parklara ek olarak semt kütüphaneleri, müzeler ve spor alanları dahil edilir.'
+                  : 'Hem 100m–2km yürüme keşifleri (market/fırın/park) hem de göller, tabiat parkları, şelaleler ve günübirlik kaçamaklar dahil!'}
+              </p>
             </div>
 
             <div>

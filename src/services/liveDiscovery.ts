@@ -8,15 +8,19 @@ import type {
 } from '../types';
 
 export const POPULAR_TR_LOCATIONS: LocationProfile[] = [
-  { cityLabel: 'Kadıköy, İstanbul', lat: 40.9901, lon: 29.0291 },
-  { cityLabel: 'Beşiktaş, İstanbul', lat: 41.043, lon: 29.0094 },
-  { cityLabel: 'Çankaya, Ankara', lat: 39.9042, lon: 32.8597 },
-  { cityLabel: 'Konak, İzmir', lat: 38.4192, lon: 27.1287 },
-  { cityLabel: 'Nilüfer, Bursa', lat: 40.2116, lon: 28.9437 },
-  { cityLabel: 'Muratpaşa, Antalya', lat: 36.8841, lon: 30.7056 },
+  { cityLabel: 'Kadıköy, İstanbul', lat: 40.9901, lon: 29.0291, searchRadiusKm: 15 },
+  { cityLabel: 'Beşiktaş, İstanbul', lat: 41.043, lon: 29.0094, searchRadiusKm: 15 },
+  { cityLabel: 'Çankaya, Ankara', lat: 39.9042, lon: 32.8597, searchRadiusKm: 15 },
+  { cityLabel: 'Konak, İzmir', lat: 38.4192, lon: 27.1287, searchRadiusKm: 15 },
+  { cityLabel: 'Nilüfer, Bursa', lat: 40.2116, lon: 28.9437, searchRadiusKm: 15 },
+  { cityLabel: 'Muratpaşa, Antalya', lat: 36.8841, lon: 30.7056, searchRadiusKm: 15 },
 ];
 
-async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = 8000
+): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -55,6 +59,7 @@ export async function searchLocation(query: string): Promise<LocationProfile[]> 
       cityLabel: item.display_name.split(',').slice(0, 2).join(', ').trim(),
       lat: Number(item.lat),
       lon: Number(item.lon),
+      searchRadiusKm: 15,
     }));
   } catch {
     return [];
@@ -127,9 +132,40 @@ function mapOsmTagsToCategory(tags: Record<string, string>): {
   category: PlaceCategory;
   isIndoor: boolean;
 } {
+  if (tags.natural === 'water' || tags.natural === 'beach' || tags.waterway === 'waterfall') {
+    return { category: 'Göl & Su Kıyısı', isIndoor: false };
+  }
+  if (
+    tags.historic === 'castle' ||
+    tags.historic === 'ruins' ||
+    tags.historic === 'archaeological_site' ||
+    tags.leisure === 'nature_reserve' ||
+    tags.boundary === 'national_park' ||
+    tags.natural === 'peak' ||
+    tags.natural === 'wood'
+  ) {
+    return { category: 'Tarih & Doğa Kaçamağı', isIndoor: false };
+  }
+  if (
+    tags.shop === 'supermarket' ||
+    tags.shop === 'convenience' ||
+    tags.shop === 'bakery' ||
+    tags.shop === 'greengrocer'
+  ) {
+    return { category: 'Market & Fırın', isIndoor: true };
+  }
+  if (tags.shop === 'books') {
+    return { category: 'Kitapçı & Kültür', isIndoor: true };
+  }
   if (tags.amenity === 'library') return { category: 'Kütüphane', isIndoor: true };
   if (tags.amenity === 'cafe') return { category: 'Kafe & Mola', isIndoor: true };
-  if (tags.tourism === 'museum' || tags.tourism === 'gallery' || tags.amenity === 'arts_centre' || tags.amenity === 'theatre' || tags.amenity === 'cinema') {
+  if (
+    tags.tourism === 'museum' ||
+    tags.tourism === 'gallery' ||
+    tags.amenity === 'arts_centre' ||
+    tags.amenity === 'theatre' ||
+    tags.amenity === 'cinema'
+  ) {
     return { category: 'Müze & Sanat', isIndoor: true };
   }
   if (tags.tourism === 'viewpoint') return { category: 'Manzara', isIndoor: false };
@@ -139,18 +175,17 @@ function mapOsmTagsToCategory(tags: Record<string, string>): {
   return { category: 'Park & Doğa', isIndoor: false };
 }
 
-export async function fetchNearbyPlaces(lat: number, lon: number): Promise<NearbyPlace[]> {
-  const query = `
-    [out:json][timeout:10];
-    (
-      node(around:3200,${lat},${lon})["name"]["leisure"~"^(park|garden|sports_centre|fitness_centre)$"];
-      way(around:3200,${lat},${lon})["name"]["leisure"~"^(park|garden)$"];
-      node(around:3200,${lat},${lon})["name"]["amenity"~"^(library|cafe|arts_centre|cinema|theatre)$"];
-      node(around:3200,${lat},${lon})["name"]["tourism"~"^(museum|gallery|viewpoint)$"];
-    );
-    out center 45;
-  `;
+interface OverpassResponse {
+  elements?: Array<{
+    id: number;
+    lat?: number;
+    lon?: number;
+    center?: { lat: number; lon: number };
+    tags?: Record<string, string>;
+  }>;
+}
 
+async function runOverpassQuery(query: string): Promise<OverpassResponse['elements']> {
   const endpoints = [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
@@ -165,56 +200,142 @@ export async function fetchNearbyPlaces(lat: number, lon: number): Promise<Nearb
           headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
           body: `data=${encodeURIComponent(query)}`,
         },
-        9000
+        9500
       );
       if (!res.ok) continue;
-
-      const data = (await res.json()) as {
-        elements?: Array<{
-          id: number;
-          lat?: number;
-          lon?: number;
-          center?: { lat: number; lon: number };
-          tags?: Record<string, string>;
-        }>;
-      };
-
-      const seenNames = new Set<string>();
-      const places: NearbyPlace[] = [];
-
-      for (const el of data.elements ?? []) {
-        const name = el.tags?.name?.trim();
-        if (!name) continue;
-        const normalized = name.toLowerCase();
-        if (seenNames.has(normalized)) continue;
-
-        const pLat = el.lat ?? el.center?.lat;
-        const pLon = el.lon ?? el.center?.lon;
-        if (typeof pLat !== 'number' || typeof pLon !== 'number') continue;
-
-        seenNames.add(normalized);
-        const { category, isIndoor } = mapOsmTagsToCategory(el.tags ?? {});
-        const distanceMeters = haversineMeters(lat, lon, pLat, pLon);
-
-        places.push({
-          id: `osm-${el.id}`,
-          name,
-          category,
-          lat: pLat,
-          lon: pLon,
-          distanceMeters,
-          isIndoor,
-        });
-      }
-
-      places.sort((a, b) => a.distanceMeters - b.distanceMeters);
-      return places.slice(0, 40);
+      const data = (await res.json()) as OverpassResponse;
+      if (data.elements) return data.elements;
     } catch {
-      // yedek Overpass sunucusunu dene
+      // yedek sunucuyu dene
     }
   }
-
   return [];
+}
+
+function parseOsmElements(
+  elements: NonNullable<OverpassResponse['elements']>,
+  lat: number,
+  lon: number,
+  maxDistanceMeters: number,
+  limit: number
+): NearbyPlace[] {
+  const seen = new Set<string>();
+  const out: NearbyPlace[] = [];
+
+  for (const el of elements) {
+    const name = el.tags?.name?.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+
+    const pLat = el.lat ?? el.center?.lat;
+    const pLon = el.lon ?? el.center?.lon;
+    if (typeof pLat !== 'number' || typeof pLon !== 'number') continue;
+
+    const distanceMeters = haversineMeters(lat, lon, pLat, pLon);
+    if (distanceMeters > maxDistanceMeters) continue;
+
+    seen.add(key);
+    const { category, isIndoor } = mapOsmTagsToCategory(el.tags ?? {});
+    out.push({
+      id: `osm-${el.id}`,
+      name,
+      category,
+      lat: pLat,
+      lon: pLon,
+      distanceMeters,
+      isIndoor,
+      source: 'osm',
+      isDayTrip: distanceMeters >= 5000,
+    });
+  }
+
+  out.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  return out.slice(0, limit);
+}
+
+export async function fetchNearbyPlaces(
+  lat: number,
+  lon: number,
+  radiusKm = 15
+): Promise<{ places: NearbyPlace[]; source: 'google' | 'osm' }> {
+  const clampedKm = Math.max(0.5, Math.min(100, radiusKm));
+  const maxMeters = Math.round(clampedKm * 1000);
+
+  // 1. Varsa Vercel Google Maps Places API Proxy'yi dene
+  try {
+    const proxyRes = await fetchWithTimeout(
+      `/api/google-places?lat=${lat}&lon=${lon}&radiusKm=${clampedKm}`,
+      {},
+      3500
+    );
+    if (proxyRes.ok) {
+      const json = (await proxyRes.json()) as {
+        enabled?: boolean;
+        places?: NearbyPlace[];
+      };
+      if (json.enabled && Array.isArray(json.places) && json.places.length > 0) {
+        return { places: json.places, source: 'google' };
+      }
+    }
+  } catch {
+    // Google proxy erişilemez veya anahtar yoksa sorunsuz OSM motoruna geç
+  }
+
+  // 2. İki katmanlı OpenStreetMap Overpass sorgusu
+  const nearMeters = Math.min(maxMeters, 2500);
+  const nearQuery = `
+    [out:json][timeout:9];
+    (
+      node(around:${nearMeters},${lat},${lon})["name"]["leisure"~"^(park|garden|sports_centre|fitness_centre)$"];
+      way(around:${nearMeters},${lat},${lon})["name"]["leisure"~"^(park|garden)$"];
+      node(around:${nearMeters},${lat},${lon})["name"]["amenity"~"^(library|cafe|arts_centre|cinema|theatre)$"];
+      node(around:${nearMeters},${lat},${lon})["name"]["shop"~"^(supermarket|convenience|bakery|books|greengrocer)$"];
+      node(around:${nearMeters},${lat},${lon})["name"]["tourism"~"^(museum|gallery|viewpoint)$"];
+    );
+    out center 40;
+  `;
+
+  const farPromise =
+    maxMeters >= 4000
+      ? runOverpassQuery(`
+          [out:json][timeout:10];
+          (
+            node(around:${maxMeters},${lat},${lon})["name"]["natural"~"^(water|beach|peak|wood)$"];
+            way(around:${maxMeters},${lat},${lon})["name"]["natural"~"^(water|wood)$"];
+            node(around:${maxMeters},${lat},${lon})["name"]["waterway"="waterfall"];
+            node(around:${maxMeters},${lat},${lon})["name"]["leisure"="nature_reserve"];
+            way(around:${maxMeters},${lat},${lon})["name"]["leisure"="nature_reserve"];
+            way(around:${maxMeters},${lat},${lon})["name"]["boundary"="national_park"];
+            node(around:${maxMeters},${lat},${lon})["name"]["historic"~"^(castle|ruins|archaeological_site)$"];
+            node(around:${maxMeters},${lat},${lon})["name"]["tourism"~"^(viewpoint|museum)$"];
+          );
+          out center 40;
+        `)
+      : Promise.resolve([]);
+
+  const [nearEls, farEls] = await Promise.all([
+    runOverpassQuery(nearQuery),
+    farPromise,
+  ]);
+
+  const nearPlaces = parseOsmElements(nearEls ?? [], lat, lon, nearMeters, 25);
+  const farPlaces = parseOsmElements(farEls ?? [], lat, lon, maxMeters, 25).filter(
+    (p) => p.distanceMeters >= 2000
+  );
+
+  // Yinelenen isimleri birleştirirken temizle
+  const seen = new Set<string>();
+  const combined: NearbyPlace[] = [];
+  for (const p of [...nearPlaces, ...farPlaces]) {
+    const key = p.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push(p);
+  }
+
+  combined.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  return { places: combined.slice(0, 50), source: 'osm' };
 }
 
 export async function fetchWikipediaTopics(count = 5): Promise<WikiTopic[]> {
@@ -235,7 +356,9 @@ export async function fetchWikipediaTopics(count = 5): Promise<WikiTopic[]> {
       return {
         title: data.title,
         extract: data.extract.slice(0, 170) + (data.extract.length > 170 ? '...' : ''),
-        url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title)}`,
+        url:
+          data.content_urls?.desktop?.page ||
+          `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title)}`,
       } satisfies WikiTopic;
     } catch {
       return null;
@@ -260,9 +383,7 @@ export async function fetchLiveTVShows(): Promise<LiveShow[]> {
       url: string;
     }>;
 
-    const quality = data.filter(
-      (s) => s.name && (s.rating?.average ?? 0) >= 7.8
-    );
+    const quality = data.filter((s) => s.name && (s.rating?.average ?? 0) >= 7.8);
 
     const shuffled = quality.sort(() => Math.random() - 0.5).slice(0, 15);
     return shuffled.map((s) => ({
@@ -278,5 +399,6 @@ export async function fetchLiveTVShows(): Promise<LiveShow[]> {
 }
 
 export function getGoogleMapsPlaceUrl(place: NearbyPlace): string {
-  return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lon}`;
+  if (place.googleMapsUri) return place.googleMapsUri;
+  return `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lon}`;
 }

@@ -187,24 +187,49 @@ function subtractRange(windows: TimeWindow[], cutStart: number, cutEnd: number):
   return out;
 }
 
+function formatDistance(meters: number): string {
+  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
+}
+
+function isPlaceAllowedForSlot(
+  place: NearbyPlace,
+  durationMinutes: number,
+  searchRadiusKm: number
+): boolean {
+  const maxAllowed = Math.max(500, searchRadiusKm * 1000);
+  if (place.distanceMeters > maxAllowed) return false;
+  if (durationMinutes <= 30) return place.distanceMeters <= 1200;
+  if (durationMinutes <= 75) return searchRadiusKm <= 8 ? true : place.distanceMeters <= 8000;
+  return true;
+}
+
 function makePlaceBlock(
   slot: TimeWindow,
   place: NearbyPlace,
   index: number
 ): ScheduleBlock {
-  const distText =
-    place.distanceMeters >= 1000
-      ? `${(place.distanceMeters / 1000).toFixed(1)} km`
-      : `${place.distanceMeters} m`;
+  const distText = formatDistance(place.distanceMeters);
 
   const actionByCat: Record<NearbyPlace['category'], string> = {
-    'Park & Doğa': `${place.name} noktasında yürüyüş ve temiz hava molası`,
-    Kütüphane: `${place.name} içinde sessiz okuma veya odaklanma seansı`,
-    'Müze & Sanat': `${place.name} ziyareti ve kültür keşfi`,
-    'Kafe & Mola': `${place.name} mekanında telefonsuz çay/kahve ve kitap molası`,
-    'Spor & Hareket': `${place.name} alanında aktif hareket seansı`,
-    Manzara: `${place.name} noktasında kısa yürüyüş ve manzara molası`,
+    'Park & Doğa': `${distText} ötedeki ${place.name} alanında yürüyüş ve temiz hava molası`,
+    'Göl & Su Kıyısı': `${distText} ötede ${place.name} var — doğa ve su kıyısı kaçamağı yapmak istemez misin?`,
+    'Tarih & Doğa Kaçamağı': `${distText} ötedeki ${place.name} keşfine çık`,
+    'Market & Fırın': `${distText} ötedeki ${place.name} noktasına yürüyüp taze bir şeyler al ve kısa hava al`,
+    'Kitapçı & Kültür': `${distText} ötedeki ${place.name} raflarında yeni kitaplar keşfet`,
+    Kütüphane: `${distText} ötedeki ${place.name} içinde sessiz okuma veya odaklanma seansı`,
+    'Müze & Sanat': `${distText} ötedeki ${place.name} ziyareti ve kültür keşfi`,
+    'Kafe & Mola': `${distText} ötedeki ${place.name} mekanında telefonsuz çay/kahve ve kitap molası`,
+    'Spor & Hareket': `${distText} ötedeki ${place.name} alanında aktif hareket seansı`,
+    Manzara: `${distText} ötedeki ${place.name} noktasında yürüyüş ve manzara molası`,
   };
+
+  const ratingPart = place.rating ? ` • ★ ${place.rating.toFixed(1)}` : '';
+  const sourceTag =
+    place.source === 'google'
+      ? 'Google Maps Canlı'
+      : place.isDayTrip
+      ? 'Çevre Kaçamağı (OSM)'
+      : 'Yakın Çevre (OSM)';
 
   return {
     id: `plan-${slot.start}-${index}`,
@@ -214,12 +239,12 @@ function makePlaceBlock(
     kind: 'planned',
     domain: 'outdoor_local',
     title: actionByCat[place.category],
-    description: `Konumuna yaklaşık ${distText} mesafede gerçek bir ${place.category.toLowerCase()} noktası. Evdeki tetikleyici ortamdan uzaklaşmak için harika bir fırsat.`,
-    meta: `${place.category} • ${distText}`,
+    description: `Konumuna yaklaşık ${distText} mesafede gerçek bir ${place.category.toLowerCase()} noktası. Evdeki tetikleyici ortamdan uzaklaşıp çevreni keşfetmek için harika bir fırsat.`,
+    meta: `${place.category} • ${distText}${ratingPart}`,
     externalUrl: getGoogleMapsPlaceUrl(place),
     points: slot.duration >= 60 ? 3 : 2,
     completed: false,
-    sourceTag: 'Çevrende Keşfet (Canlı Harita)',
+    sourceTag,
   };
 }
 
@@ -444,12 +469,12 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
 
     // Çeşitli kaynaklardan döngüsel ve akıllı seçim yap:
     // Her ~3. uygun gündüz/akşam bloğunda yakındaki gerçek mekan öner (hava uygunsa veya kapalı mekansa)
+    const radiusKm = profile.location.searchRadiusKm || 15;
     const eligiblePlaces = nearbyPlaces.filter((p) => {
       if (usedPlaceIds.has(p.id)) return false;
       if (isNight) return false;
       if (badWeather && !p.isIndoor) return false;
-      if (slot.duration < 30 && p.distanceMeters > 900) return false;
-      return true;
+      return isPlaceAllowedForSlot(p, slot.duration, radiusKm);
     });
 
     const wantLocalPlace =
@@ -570,9 +595,11 @@ export function getAlternativeForBlock(
   // Alternatif havuzu: yakındaki mekanlar + wiki + canlı diziler + katalog
   const options: ScheduleBlock[] = [];
 
+  const radiusKm = params.profile.location.searchRadiusKm || 15;
   for (const p of params.nearbyPlaces) {
     if (bucket === 'night') continue;
     if (badWeather && !p.isIndoor) continue;
+    if (!isPlaceAllowedForSlot(p, slot.duration, radiusKm)) continue;
     const b = makePlaceBlock(slot, p, attemptOffset);
     if (b.title !== block.title) options.push(b);
   }

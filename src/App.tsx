@@ -53,6 +53,11 @@ function loadState(): AppState {
       profile: {
         ...base.profile,
         ...(parsed.profile ?? {}),
+        location: {
+          ...base.profile.location,
+          ...(parsed.profile?.location ?? {}),
+          searchRadiusKm: parsed.profile?.location?.searchRadiusKm ?? 15,
+        },
       },
     };
   } catch {
@@ -90,16 +95,17 @@ export function App() {
     ) => {
       const activeProfile = targetProfile ?? state.profile;
       const activeHabit = targetHabit ?? state.habitTarget;
-      const { lat, lon } = activeProfile.location;
+      const { lat, lon, searchRadiusKm } = activeProfile.location;
 
       setLoadingLive(true);
       try {
-        const [weather, nearbyPlaces, wikiTopics, liveShows] = await Promise.all([
+        const [weather, placeRes, wikiTopics, liveShows] = await Promise.all([
           fetchWeather(lat, lon),
-          fetchNearbyPlaces(lat, lon),
+          fetchNearbyPlaces(lat, lon, searchRadiusKm || 15),
           fetchWikipediaTopics(6),
           fetchLiveTVShows(),
         ]);
+        const nearbyPlaces = placeRes.places;
 
         setState((prev) => {
           const nextSchedule = rebuildSchedule
@@ -244,6 +250,24 @@ export function App() {
       return { ...prev, schedule: nextSchedule };
     });
     showToast('Boş saatlerin yeni fikirlerle baştan planlandı!');
+  };
+
+  const handleChangeRadiusKm = (km: number) => {
+    const updatedProfile: UserProfile = {
+      ...state.profile,
+      location: {
+        ...state.profile.location,
+        searchRadiusKm: km,
+      },
+    };
+    setState((prev) => ({
+      ...prev,
+      profile: updatedProfile,
+    }));
+    showToast(
+      `Keşif mesafesi ${km < 1 ? `${km * 1000} m` : `${km} km`} olarak güncellendi; çevre taranıyor...`
+    );
+    void refreshLiveSources(updatedProfile, state.habitTarget, true);
   };
 
   const handleUpdateFixedBlocks = (blocks: FixedBlock[]) => {
@@ -529,6 +553,7 @@ export function App() {
                   onSwapBlock={handleSwapBlock}
                   onRegenerateAll={handleRegenerateAll}
                   onRefreshLive={() => void refreshLiveSources(state.profile, state.habitTarget, true)}
+                  onChangeRadiusKm={handleChangeRadiusKm}
                   onUpdateFixedBlocks={handleUpdateFixedBlocks}
                   onAddCustomBlock={handleAddCustomBlock}
                   onStartNewDay={handleStartNewDay}
@@ -566,10 +591,12 @@ export function App() {
           ) : activeTab === 'explore' ? (
             <DiscoveryExplorer
               cityLabel={state.profile.location.cityLabel}
+              searchRadiusKm={state.profile.location.searchRadiusKm || 15}
               nearbyPlaces={state.nearbyPlaces}
               wikiTopics={state.wikiTopics}
               liveShows={state.liveShows}
               loadingLive={loadingLive}
+              onChangeRadiusKm={handleChangeRadiusKm}
               onRefreshLive={() => void refreshLiveSources(state.profile, state.habitTarget, false)}
               onAddToPlan={handleAddFromExplorer}
             />

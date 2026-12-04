@@ -35,6 +35,7 @@ interface DailyScheduleViewProps {
   onSwapBlock: (blockId: string) => void;
   onRegenerateAll: () => void;
   onRefreshLive: () => void;
+  onChangeRadiusKm: (km: number) => void;
   onUpdateFixedBlocks: (blocks: FixedBlock[]) => void;
   onAddCustomBlock: (
     title: string,
@@ -67,6 +68,7 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
   onSwapBlock,
   onRegenerateAll,
   onRefreshLive,
+  onChangeRadiusKm,
   onUpdateFixedBlocks,
   onAddCustomBlock,
   onStartNewDay,
@@ -152,6 +154,31 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
                 <MapPin size={13} />
                 {profile.location.cityLabel} ({nearbyPlaces.length} gerçek mekan)
               </span>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: '0.78rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span>Yarıçap:</span>
+                <select
+                  value={profile.location.searchRadiusKm}
+                  onChange={(e) => onChangeRadiusKm(Number(e.target.value))}
+                  style={{ padding: '4px 8px', fontSize: '0.78rem', borderRadius: 8 }}
+                >
+                  <option value={0.5}>500 m (Çok Yakın)</option>
+                  <option value={1}>1 km (Yürüme)</option>
+                  <option value={3}>3 km (Semt)</option>
+                  <option value={10}>10 km (İlçe)</option>
+                  <option value={15}>15 km (Şehir)</option>
+                  <option value={25}>25 km</option>
+                  <option value={50}>50 km (Göl/Doğa)</option>
+                  <option value={100}>100 km (Günübirlik)</option>
+                </select>
+              </label>
               {weather && (
                 <span className={`badge ${weather.isRainyOrBad ? 'badge-amber' : 'badge-indigo'}`}>
                   {weather.isRainyOrBad ? <CloudRain size={13} /> : <Sun size={13} />}
@@ -467,7 +494,9 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
                             title="Haritada veya kaynakta aç"
                           >
                             <ExternalLink size={13} />
-                            <span className="hide-mobile">Aç</span>
+                            <span className="hide-mobile">
+                              {block.domain === 'outdoor_local' ? 'Yol Tarifi' : 'Aç'}
+                            </span>
                           </a>
                         )}
                         <button

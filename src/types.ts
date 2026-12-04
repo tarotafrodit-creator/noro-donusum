@@ -56,6 +56,7 @@ export interface LocationProfile {
   cityLabel: string;
   lat: number;
   lon: number;
+  searchRadiusKm: number;
 }
 
 export interface WeatherSnapshot {
@@ -69,6 +70,10 @@ export interface WeatherSnapshot {
 
 export type PlaceCategory =
   | 'Park & Doğa'
+  | 'Göl & Su Kıyısı'
+  | 'Tarih & Doğa Kaçamağı'
+  | 'Market & Fırın'
+  | 'Kitapçı & Kültür'
   | 'Kütüphane'
   | 'Müze & Sanat'
   | 'Kafe & Mola'
@@ -83,6 +88,11 @@ export interface NearbyPlace {
   lon: number;
   distanceMeters: number;
   isIndoor: boolean;
+  rating?: number;
+  userRatingsTotal?: number;
+  source: 'google' | 'osm';
+  googleMapsUri?: string;
+  isDayTrip?: boolean;
 }
 
 export type ActivityDomain =
