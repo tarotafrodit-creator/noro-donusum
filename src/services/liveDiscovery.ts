@@ -588,3 +588,32 @@ export function getGoogleMapsEmbedUrl(
   }
   return `https://maps.google.com/maps?q=${lat},${lon}&z=${zoom}&hl=tr&output=embed`;
 }
+
+function getZoomForRadius(radiusKm: number): number {
+  if (radiusKm <= 1) return 15;
+  if (radiusKm <= 3) return 14;
+  if (radiusKm <= 10) return 12;
+  if (radiusKm <= 30) return 11;
+  if (radiusKm <= 60) return 10;
+  return 9;
+}
+
+export function getGoogleMapsSearchEmbedUrl(
+  lat: number,
+  lon: number,
+  searchQuery: string,
+  radiusKm = 15
+): string {
+  const zoom = getZoomForRadius(radiusKm);
+  return `https://maps.google.com/maps?q=${encodeURIComponent(searchQuery)}&ll=${lat},${lon}&z=${zoom}&hl=tr&output=embed`;
+}
+
+export function getGoogleMapsSearchExternalUrl(
+  lat: number,
+  lon: number,
+  searchQuery: string,
+  radiusKm = 15
+): string {
+  const zoom = getZoomForRadius(radiusKm);
+  return `https://www.google.com/maps/search/${encodeURIComponent(searchQuery)}/@${lat},${lon},${zoom}z`;
+}

@@ -14,6 +14,8 @@ import {
   fetchNearbyPlaces,
   getGoogleMapsEmbedUrl,
   getGoogleMapsPlaceUrl,
+  getGoogleMapsSearchEmbedUrl,
+  getGoogleMapsSearchExternalUrl,
   POPULAR_TR_LOCATIONS,
   reverseGeocode,
   searchLocation,
@@ -55,6 +57,18 @@ const PLACE_FILTERS: { key: PlaceFilter; label: string }[] = [
   { key: 'culture', label: 'Müze, Kale & Tarih' },
 ];
 
+const MAP_CATEGORIES: { label: string; query: string }[] = [
+  { label: 'Bölge Genel', query: '' },
+  { label: 'Kafeler', query: 'kafe' },
+  { label: 'Park & Doğa', query: 'park' },
+  { label: 'Göl & Şelale', query: 'göl şelale tabiat parkı' },
+  { label: 'Market & Fırın', query: 'market fırın' },
+  { label: 'Restoran & Yemek', query: 'restoran lokanta' },
+  { label: 'Kütüphane & Kitapçı', query: 'kütüphane kitapçı' },
+  { label: 'Müze & Tarihi Yerler', query: 'müze tarihi yerler' },
+  { label: 'Spor & Yürüyüş', query: 'yürüyüş parkuru spor' },
+];
+
 export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   homeLocation,
   initialPlaces,
@@ -83,6 +97,13 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   const [distanceFilter, setDistanceFilter] = useState<DistanceFilter>('all');
   const [placeKeyword, setPlaceKeyword] = useState('');
   const [selectedPlace, setSelectedPlace] = useState<NearbyPlace | null>(null);
+
+  // Canlı Google Maps Kategori Araması
+  const [activeMapCat, setActiveMapCat] = useState<{ label: string; query: string }>(
+    MAP_CATEGORIES[0]
+  );
+  const [customMapInput, setCustomMapInput] = useState('');
+  const [quickPlanName, setQuickPlanName] = useState('');
 
   const isSameAsHome =
     Math.abs(exploreLoc.lat - homeLocation.lat) < 0.005 &&
@@ -233,13 +254,75 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
     });
   }, [places, filter, distanceFilter, placeKeyword]);
 
+  const activeSearchTerm = activeMapCat.query
+    ? `${activeMapCat.query} ${exploreLoc.cityLabel}`
+    : '';
+
   const mapEmbedUrl = selectedPlace
     ? getGoogleMapsEmbedUrl(selectedPlace.lat, selectedPlace.lon, selectedPlace.name)
-    : getGoogleMapsEmbedUrl(exploreLoc.lat, exploreLoc.lon, undefined, exploreLoc.searchRadiusKm);
+    : activeSearchTerm
+    ? getGoogleMapsSearchEmbedUrl(
+        exploreLoc.lat,
+        exploreLoc.lon,
+        activeSearchTerm,
+        pendingRadiusKm
+      )
+    : getGoogleMapsEmbedUrl(
+        exploreLoc.lat,
+        exploreLoc.lon,
+        undefined,
+        pendingRadiusKm
+      );
 
   const mapExternalUrl = selectedPlace
     ? getGoogleMapsPlaceUrl(selectedPlace)
+    : activeSearchTerm
+    ? getGoogleMapsSearchExternalUrl(
+        exploreLoc.lat,
+        exploreLoc.lon,
+        activeSearchTerm,
+        pendingRadiusKm
+      )
     : `https://www.google.com/maps/@${exploreLoc.lat},${exploreLoc.lon},12z`;
+
+  const handleSelectMapCategory = (cat: { label: string; query: string }) => {
+    setSelectedPlace(null);
+    setActiveMapCat(cat);
+  };
+
+  const handleCustomMapSearch = () => {
+    const q = customMapInput.trim();
+    if (!q) return;
+    setSelectedPlace(null);
+    setActiveMapCat({ label: q, query: q });
+  };
+
+  const handleQuickAddFromMap = () => {
+    const name = quickPlanName.trim();
+    const title = name
+      ? `${exploreLoc.cityLabel}: ${name}`
+      : `${exploreLoc.cityLabel} — ${
+          activeMapCat.query ? activeMapCat.label : 'Çevre Keşfi'
+        }`;
+    onAddToPlan({
+      title,
+      description: `Google Maps üzerinden seçilen bölge/mekan (${exploreLoc.cityLabel}). Evden çıkıp çevreni keşfetmek için harika bir mola.`,
+      domain: 'outdoor_local',
+      points: pendingRadiusKm >= 10 && activeMapCat.query.includes('göl') ? 3 : 2,
+      durationMinutes: pendingRadiusKm >= 10 && activeMapCat.query.includes('göl') ? 90 : 45,
+      meta: `${activeMapCat.label} • ${exploreLoc.cityLabel}`,
+      externalUrl: name
+        ? getGoogleMapsSearchExternalUrl(
+            exploreLoc.lat,
+            exploreLoc.lon,
+            `${name} ${exploreLoc.cityLabel}`,
+            pendingRadiusKm
+          )
+        : mapExternalUrl,
+      sourceTag: 'Google Maps Keşfi',
+    });
+    setQuickPlanName('');
+  };
 
   const buildAddPayload = (p: NearbyPlace): ExplorerAddPayload => {
     const dist =
@@ -515,8 +598,8 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
         )}
       </div>
 
-      {/* Canlı Gömülü Google Maps Haritası */}
-      <div className="card" style={{ padding: 14 }}>
+      {/* Canlı Google Maps Kategori Araması & Gömülü Harita */}
+      <div className="card" style={{ padding: 16 }}>
         <div
           style={{
             display: 'flex',
@@ -527,39 +610,112 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
             marginBottom: 10,
           }}
         >
-          <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>
-            {selectedPlace
-              ? `Haritada Seçili: ${selectedPlace.name} (${
-                  selectedPlace.distanceMeters >= 1000
-                    ? `${(selectedPlace.distanceMeters / 1000).toFixed(1)} km`
-                    : `${selectedPlace.distanceMeters} m`
-                })`
-              : `Google Maps Görünümü: ${exploreLoc.cityLabel}`}
+          <div>
+            <div style={{ fontSize: '0.96rem', fontWeight: 700 }}>
+              {selectedPlace
+                ? `Haritada Seçili: ${selectedPlace.name} (${
+                    selectedPlace.distanceMeters >= 1000
+                      ? `${(selectedPlace.distanceMeters / 1000).toFixed(1)} km`
+                      : `${selectedPlace.distanceMeters} m`
+                  })`
+                : activeMapCat.query
+                ? `Google Maps Canlı Arama: "${activeMapCat.label}" (${exploreLoc.cityLabel})`
+                : `Google Maps Görünümü: ${exploreLoc.cityLabel}`}
+            </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+              Aşağıdan bir kategoriye tıkla veya arama yap — {exploreLoc.cityLabel} içindeki gerçek Google Maps mekanlarını puanlarıyla doğrudan haritada gör.
+            </p>
           </div>
           <a
             href={mapExternalUrl}
             target="_blank"
             rel="noreferrer"
             className="btn btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '0.8rem', textDecoration: 'none' }}
+            style={{ padding: '7px 12px', fontSize: '0.8rem', textDecoration: 'none' }}
           >
             <ExternalLink size={14} />
-            Google Maps'te Büyük Aç
+            Google Maps Uygulamasında Aç
           </a>
         </div>
 
+        {/* Google Maps Kategori Çipleri */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+          {MAP_CATEGORIES.map((cat) => (
+            <button
+              key={cat.label}
+              type="button"
+              className={`chip ${
+                !selectedPlace && activeMapCat.label === cat.label ? 'selected' : ''
+              }`}
+              onClick={() => handleSelectMapCategory(cat)}
+              style={{ padding: '6px 11px', fontSize: '0.79rem' }}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Serbest Google Maps Arama */}
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            value={customMapInput}
+            onChange={(e) => setCustomMapInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleCustomMapSearch()}
+            placeholder={`${exploreLoc.cityLabel} içinde ara (ör. çay bahçesi, kahvaltı, köfteci, gölet...)`}
+            style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '0.85rem' }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleCustomMapSearch}
+            style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+          >
+            <Search size={14} /> Haritada Ara
+          </button>
+        </div>
+
         <iframe
-          title="Google Maps Harita Görünümü"
+          title="Google Maps Canlı Kategori Haritası"
           src={mapEmbedUrl}
           style={{
             width: '100%',
-            height: 290,
+            height: 440,
             border: '1px solid var(--border)',
             borderRadius: 12,
           }}
           loading="lazy"
           referrerPolicy="no-referrer-when-downgrade"
         />
+
+        {/* Haritadan Beğenilen Mekanı Hızlı Plana Ekle */}
+        <div
+          style={{
+            marginTop: 12,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border)',
+            display: 'flex',
+            gap: 8,
+            flexWrap: 'wrap',
+            alignItems: 'center',
+          }}
+        >
+          <input
+            type="text"
+            value={quickPlanName}
+            onChange={(e) => setQuickPlanName(e.target.value)}
+            placeholder="Haritada beğendiğin mekanın adını yaz (boş bırakırsan seçili kategoriyi ekler)..."
+            style={{ flex: 1, minWidth: 230, padding: '8px 12px', fontSize: '0.84rem' }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleQuickAddFromMap}
+            style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+          >
+            <Plus size={15} /> Bugünkü Planıma Ekle
+          </button>
+        </div>
       </div>
 
       {/* Mekan Filtreleri ve Sonuç Kartları */}
