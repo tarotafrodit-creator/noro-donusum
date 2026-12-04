@@ -8,6 +8,7 @@ import {
   Navigation,
   Plus,
   Search,
+  Star,
 } from 'lucide-react';
 import {
   fetchNearbyPlaces,
@@ -23,13 +24,13 @@ import type { ExplorerAddPayload } from './DiscoveryExplorer';
 interface PlacesExplorerProps {
   homeLocation: LocationProfile;
   initialPlaces: NearbyPlace[];
-  tomtomEnabled: boolean;
+  providerLabel: string;
   onAddToPlan: (item: ExplorerAddPayload) => void;
   onSetAsHomeLocation: (loc: LocationProfile) => void;
   onPlacesUpdated: (
     places: NearbyPlace[],
     loc: LocationProfile,
-    tomtomEnabled: boolean
+    providerLabel: string
   ) => void;
 }
 
@@ -62,7 +63,7 @@ const PLACE_FILTERS: { key: PlaceFilter; label: string }[] = [
 export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   homeLocation,
   initialPlaces,
-  tomtomEnabled: initialTomtomEnabled,
+  providerLabel: initialProviderLabel,
   onAddToPlan,
   onSetAsHomeLocation,
   onPlacesUpdated,
@@ -72,7 +73,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
     homeLocation.searchRadiusKm || 15
   );
   const [places, setPlaces] = useState<NearbyPlace[]>(initialPlaces);
-  const [tomtomActive, setTomtomActive] = useState<boolean>(initialTomtomEnabled);
+  const [providerBadge, setProviderBadge] = useState<string>(initialProviderLabel);
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -99,8 +100,8 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
   }, [initialPlaces, isSameAsHome, places.length]);
 
   useEffect(() => {
-    setTomtomActive(initialTomtomEnabled);
-  }, [initialTomtomEnabled]);
+    setProviderBadge(initialProviderLabel);
+  }, [initialProviderLabel]);
 
   const runScan = async (
     targetLoc: LocationProfile,
@@ -122,19 +123,15 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
         placeKeyword
       );
 
-      if (res.tomtomError) {
-        setStatusMessage(res.tomtomError);
-      }
-
       if (res.places.length > 0) {
         setPlaces(res.places);
-        setTomtomActive(res.tomtomEnabled);
+        setProviderBadge(res.providerLabel);
         setSelectedPlace(null);
         if (
           Math.abs(updatedLoc.lat - homeLocation.lat) < 0.005 &&
           Math.abs(updatedLoc.lon - homeLocation.lon) < 0.005
         ) {
-          onPlacesUpdated(res.places, updatedLoc, res.tomtomEnabled);
+          onPlacesUpdated(res.places, updatedLoc, res.providerLabel);
         }
       } else {
         setStatusMessage(
@@ -324,18 +321,12 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
               <MapPin size={20} color="var(--accent-primary)" />
               <h2 style={{ fontSize: '1.2rem' }}>Mekan & Harita Keşfi</h2>
-              <span className={`badge ${tomtomActive ? 'badge-emerald' : 'badge-accent'}`}>
-                {tomtomActive ? (
-                  <>
-                    <CheckCircle2 size={12} /> TomTom Places Canlı
-                  </>
-                ) : (
-                  'TomTom + Açık Harita'
-                )}
+              <span className="badge badge-emerald">
+                <CheckCircle2 size={12} /> {providerBadge}
               </span>
             </div>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              İster yaşadığın yeri, ister gitmek istediğin başka bir ilçeyi/şehri seç; TomTom & Açık Harita ile çevrendeki gerçek mekanları keşfet.
+              İster yaşadığın yeri, ister gitmek istediğin başka bir ilçeyi/şehri seç; en yüksek puanlı ve gerçek mekanları keşfet.
             </p>
           </div>
         </div>
@@ -598,19 +589,18 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
               onKeyDown={(e) =>
                 e.key === 'Enter' && void runScan(exploreLoc, pendingRadiusKm, true)
               }
-              placeholder="Mekan veya tür ara (ör. göl, fırın, kafe)..."
+              placeholder="Mekan veya tür ara (ör. kaplan, göl, fırın, kafe)..."
               style={{ minWidth: 220, padding: '8px 12px', fontSize: '0.85rem' }}
             />
-            {tomtomActive && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void runScan(exploreLoc, pendingRadiusKm, true)}
-                style={{ padding: '8px 12px', fontSize: '0.82rem' }}
-              >
-                TomTom'da Ara
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void runScan(exploreLoc, pendingRadiusKm, true)}
+              disabled={loading}
+              style={{ padding: '8px 12px', fontSize: '0.82rem' }}
+            >
+              Bölgede Ara
+            </button>
           </div>
         </div>
 
@@ -655,7 +645,7 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
             </span>
             {(
               [
-                { key: 'featured', label: 'Öne Çıkanlar' },
+                { key: 'featured', label: 'En Yüksek Puanlılar (★)' },
                 { key: 'nearest', label: 'En Yakın' },
                 { key: 'farthest', label: 'Uzaktaki Kaçamaklar' },
               ] as { key: SortMode; label: string }[]
@@ -725,6 +715,28 @@ export const PlacesExplorer: React.FC<PlacesExplorerProps> = ({
                     <div style={{ fontWeight: 700, fontSize: '0.96rem', marginBottom: 4 }}>
                       {place.name}
                     </div>
+
+                    {typeof place.rating === 'number' && (
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          color: 'var(--amber)',
+                          marginBottom: 4,
+                        }}
+                      >
+                        <Star size={13} fill="currentColor" />
+                        <span>{place.rating.toFixed(1)}</span>
+                        {typeof place.userRatingsTotal === 'number' && (
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
+                            ({place.userRatingsTotal} yorum)
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div style={{ fontSize: '0.79rem', color: 'var(--text-secondary)' }}>
                       {place.address

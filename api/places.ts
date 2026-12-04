@@ -1,5 +1,16 @@
-// Vercel Serverless Function: TomTom Search API v2 + Sıkı osm_tag Photon + Wikipedia Whitelist + Türkiye Doğa Harikaları Kataloğu
+// Vercel Serverless Function: Tasarruflu Google Places API (New) [Fotoğrafsız, Yıldız Puanlı] + TomTom Yedek + Açık Harita
 // Sıfır harici npm bağımlılığı.
+
+interface GooglePlaceResult {
+  id?: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  location?: { latitude?: number; longitude?: number };
+  types?: string[];
+  rating?: number;
+  userRatingCount?: number;
+  googleMapsUri?: string;
+}
 
 interface TomTomPoiResult {
   id?: string;
@@ -31,11 +42,24 @@ interface UnifiedPlace {
   distanceMeters: number;
   isIndoor: boolean;
   address?: string;
+  rating?: number;
+  userRatingsTotal?: number;
   score?: number;
-  source: 'tomtom' | 'osm';
+  source: 'google' | 'tomtom' | 'osm';
   mapUrl?: string;
   isDayTrip: boolean;
 }
+
+const serverCache = new Map<
+  string,
+  {
+    source: 'google' | 'tomtom' | 'hybrid';
+    providerLabel: string;
+    places: UnifiedPlace[];
+    timestamp: number;
+  }
+>();
+const SERVER_CACHE_TTL_MS = 30 * 60 * 1000;
 
 const FORBIDDEN_KEYWORDS = [
   'istasyon',
@@ -191,7 +215,7 @@ function makePhotonBbox(lat: number, lon: number, km: number): string {
   return `${(lon - dLon).toFixed(4)},${(lat - dLat).toFixed(4)},${(lon + dLon).toFixed(4)},${(lat + dLat).toFixed(4)}`;
 }
 
-async function fetchTimeout(url: string, options: RequestInit = {}, ms = 6500): Promise<Response> {
+async function fetchTimeout(url: string, options: RequestInit = {}, ms = 7000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
@@ -201,6 +225,216 @@ async function fetchTimeout(url: string, options: RequestInit = {}, ms = 6500): 
   }
 }
 
+// ==========================================
+// KATMAN 1: GOOGLE PLACES API (NEW) - FOTOĞRAFSIZ & TASARRUFLU
+// ==========================================
+function mapGoogleTypes(types: string[] = [], name = ''): { category: string; isIndoor: boolean } {
+  const lower = name.toLowerCase();
+  if (
+    lower.includes('göl') ||
+    lower.includes('şelale') ||
+    lower.includes('plaj') ||
+    types.includes('marina') ||
+    types.includes('beach')
+  ) {
+    return { category: 'Göl & Su Kıyısı', isIndoor: false };
+  }
+  if (types.includes('cafe') || types.includes('coffee_shop')) {
+    return { category: 'Kafe & Mola', isIndoor: true };
+  }
+  if (types.includes('restaurant') || types.includes('meal_takeaway')) {
+    return { category: 'Restoran & Yemek', isIndoor: true };
+  }
+  if (types.includes('supermarket') || types.includes('grocery_store') || types.includes('bakery')) {
+    return { category: 'Market & Fırın', isIndoor: true };
+  }
+  if (types.includes('book_store')) return { category: 'Kitapçı & Kültür', isIndoor: true };
+  if (types.includes('library')) return { category: 'Kütüphane', isIndoor: true };
+  if (types.includes('museum') || types.includes('art_gallery')) return { category: 'Müze & Sanat', isIndoor: true };
+  if (types.includes('sports_complex') || types.includes('gym')) return { category: 'Spor & Hareket', isIndoor: true };
+  if (
+    types.includes('historical_landmark') ||
+    types.includes('national_park') ||
+    types.includes('hiking_area') ||
+    types.includes('tourist_attraction')
+  ) {
+    return { category: 'Tarih & Doğa Kaçamağı', isIndoor: false };
+  }
+  if (types.includes('park')) return { category: 'Park & Doğa', isIndoor: false };
+  return { category: 'Tarih & Doğa Kaçamağı', isIndoor: false };
+}
+
+const GOOGLE_FIELD_MASK =
+  'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.googleMapsUri';
+
+async function callGoogleNearby(
+  apiKey: string,
+  lat: number,
+  lon: number,
+  radiusMeters: number,
+  includedTypes: string[],
+  rankPreference: 'POPULARITY' | 'DISTANCE'
+): Promise<{ ok: boolean; status: number; places: GooglePlaceResult[]; errText?: string }> {
+  try {
+    const res = await fetchTimeout('https://places.googleapis.com/v1/places:searchNearby', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': GOOGLE_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        includedTypes,
+        maxResultCount: 20,
+        rankPreference,
+        languageCode: 'tr',
+        locationRestriction: {
+          circle: {
+            center: { latitude: lat, longitude: lon },
+            radius: Math.min(Math.max(radiusMeters, 500), 50000),
+          },
+        },
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return { ok: false, status: res.status, places: [], errText };
+    }
+    const data = (await res.json()) as { places?: GooglePlaceResult[] };
+    return { ok: true, status: 200, places: data.places ?? [] };
+  } catch (e) {
+    return { ok: false, status: 500, places: [], errText: String(e) };
+  }
+}
+
+async function callGoogleText(
+  apiKey: string,
+  lat: number,
+  lon: number,
+  radiusMeters: number,
+  textQuery: string
+): Promise<{ ok: boolean; status: number; places: GooglePlaceResult[] }> {
+  try {
+    const res = await fetchTimeout('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': GOOGLE_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        textQuery,
+        maxResultCount: 20,
+        languageCode: 'tr',
+        locationBias: {
+          circle: {
+            center: { latitude: lat, longitude: lon },
+            radius: Math.min(Math.max(radiusMeters, 500), 50000),
+          },
+        },
+      }),
+    });
+    if (!res.ok) return { ok: false, status: res.status, places: [] };
+    const data = (await res.json()) as { places?: GooglePlaceResult[] };
+    return { ok: true, status: 200, places: data.places ?? [] };
+  } catch {
+    return { ok: false, status: 500, places: [] };
+  }
+}
+
+async function fetchGooglePlaces(
+  apiKey: string,
+  lat: number,
+  lon: number,
+  radiusKm: number,
+  customQuery: string
+): Promise<{ ok: boolean; places: UnifiedPlace[]; errorDetail?: string }> {
+  const maxMeters = Math.round(radiusKm * 1000);
+  const googleRadius = Math.min(Math.max(maxMeters, 500), 50000);
+
+  // Tarama başına EN FAZLA 2 paralel istek (fotoğraf yok = 0 photo maliyeti!)
+  const p1 = callGoogleNearby(
+    apiKey,
+    lat,
+    lon,
+    googleRadius,
+    ['restaurant', 'cafe', 'coffee_shop', 'bakery', 'park', 'tourist_attraction', 'museum', 'library', 'book_store'],
+    'POPULARITY'
+  );
+
+  const p2 = customQuery
+    ? callGoogleText(apiKey, lat, lon, googleRadius, customQuery)
+    : radiusKm >= 5
+    ? callGoogleNearby(
+        apiKey,
+        lat,
+        lon,
+        googleRadius,
+        ['national_park', 'hiking_area', 'historical_landmark', 'marina', 'supermarket', 'park', 'sports_complex'],
+        'POPULARITY'
+      )
+    : callGoogleNearby(
+        apiKey,
+        lat,
+        lon,
+        googleRadius,
+        ['supermarket', 'bakery', 'cafe', 'park', 'library'],
+        'DISTANCE'
+      );
+
+  const [r1, r2] = await Promise.all([p1, p2]);
+
+  if (!r1.ok && !r2.ok) {
+    return { ok: false, places: [], errorDetail: r1.errText || `HTTP ${r1.status}` };
+  }
+
+  const merged = [...r1.places, ...r2.places];
+  const out: UnifiedPlace[] = [];
+  const seen = new Set<string>();
+
+  for (const p of merged) {
+    const name = p.displayName?.text?.trim();
+    const pLat = p.location?.latitude;
+    const pLon = p.location?.longitude;
+    if (!name || typeof pLat !== 'number' || typeof pLon !== 'number') continue;
+    if (isForbiddenName(name)) continue;
+
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+
+    const dist = haversineMeters(lat, lon, pLat, pLon);
+    if (dist > maxMeters) continue;
+
+    seen.add(key);
+    const { category, isIndoor } = mapGoogleTypes(p.types ?? [], name);
+    const rating = typeof p.rating === 'number' ? p.rating : undefined;
+    const reviews = typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined;
+    const qualityScore = (rating ?? 3.5) * Math.log10((reviews ?? 0) + 10);
+
+    out.push({
+      id: `g-${p.id ?? key}`,
+      name,
+      category,
+      lat: pLat,
+      lon: pLon,
+      distanceMeters: dist,
+      isIndoor,
+      address: p.formattedAddress,
+      rating,
+      userRatingsTotal: reviews,
+      score: qualityScore,
+      source: 'google',
+      mapUrl: p.googleMapsUri,
+      isDayTrip: dist >= 5000,
+    });
+  }
+
+  return { ok: out.length > 0, places: out };
+}
+
+// ==========================================
+// KATMAN 2: TOMTOM YEDEK MOTORU
+// ==========================================
 function mapTomTomCategory(
   poi?: TomTomPoiResult['poi']
 ): { category: string; isIndoor: boolean } | null {
@@ -244,22 +478,13 @@ function mapTomTomCategory(
   ) {
     return { category: 'Müze & Sanat', isIndoor: true };
   }
-  if (
-    catIds.includes(9913) ||
-    cats.includes('library') ||
-    nameLower.includes('kütüphane')
-  ) {
+  if (catIds.includes(9913) || cats.includes('library') || nameLower.includes('kütüphane')) {
     return { category: 'Kütüphane', isIndoor: true };
   }
   if (cats.includes('book') || nameLower.includes('kitap') || nameLower.includes('kitabevi')) {
     return { category: 'Kitapçı & Kültür', isIndoor: true };
   }
-  if (
-    catIds.includes(7320) ||
-    cats.includes('sport') ||
-    cats.includes('fitness') ||
-    cats.includes('gym')
-  ) {
+  if (catIds.includes(7320) || cats.includes('sport') || cats.includes('fitness') || cats.includes('gym')) {
     return { category: 'Spor & Hareket', isIndoor: true };
   }
   if (
@@ -356,105 +581,43 @@ async function fetchTomTomPlaces(
   lon: number,
   radiusKm: number,
   customQuery: string
-): Promise<{ ok: boolean; status: number; places: UnifiedPlace[] }> {
+): Promise<{ ok: boolean; places: UnifiedPlace[] }> {
   const maxMeters = Math.round(radiusKm * 1000);
-  const nearMeters = Math.min(maxMeters, 2500);
-
-  // 1) Tüm yarıçap boyunca popülerlik/ilgililik (score) sıralı categorySearch çağrıları
-  const categoryQueries: Array<{ cat: string; radius: number; limit: number }> = [
-    { cat: 'restaurant', radius: Math.min(maxMeters, 30000), limit: 30 },
-    { cat: 'cafe', radius: Math.min(maxMeters, 25000), limit: 25 },
-    { cat: 'park', radius: Math.min(maxMeters, 40000), limit: 20 },
-    { cat: 'tourist attraction', radius: Math.min(maxMeters, 50000), limit: 20 },
-    { cat: 'library', radius: Math.min(maxMeters, 25000), limit: 12 },
-    { cat: 'bookshop', radius: Math.min(maxMeters, 25000), limit: 12 },
-  ];
-
-  // 2) Yakın yürüme çevresi (market, fırın, yakın kafe ve parklar)
+  const nearMeters = Math.min(maxMeters, 10000);
   const nearUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(
     apiKey
-  )}&lat=${lat}&lon=${lon}&radius=${nearMeters}&limit=25&language=tr-TR&categorySet=7332,9361002,9376,9362`;
-
-  let authErrorStatus = 0;
-  const collected: UnifiedPlace[] = [];
+  )}&lat=${lat}&lon=${lon}&radius=${nearMeters}&limit=40&language=tr-TR&categorySet=9376,9362,9913,7317,7320,7332,9361002,7315`;
 
   try {
-    const poiTerms = customQuery
-      ? [customQuery]
-      : radiusKm >= 4
-      ? ['gölü', 'tabiat parkı', 'şelale', 'kalesi', 'köfte', 'kahvaltı']
-      : ['fırın', 'kahvaltı'];
-
-    const catPromises = categoryQueries.map(async (cq) => {
-      const url = `https://api.tomtom.com/search/2/categorySearch/${encodeURIComponent(
-        cq.cat
-      )}.json?key=${encodeURIComponent(apiKey)}&lat=${lat}&lon=${lon}&radius=${
-        cq.radius
-      }&limit=${cq.limit}&language=tr-TR&countrySet=TR`;
-      try {
-        const res = await fetchTimeout(url, {}, 6500);
-        if (res.status === 401 || res.status === 403) {
-          authErrorStatus = res.status;
-          return [];
-        }
-        if (!res.ok) return [];
-        const data = (await res.json()) as { results?: TomTomPoiResult[] };
-        return parseTomTomResults(data.results ?? [], lat, lon, maxMeters);
-      } catch {
-        return [];
+    const res = await fetchTimeout(nearUrl, {}, 6500);
+    if (!res.ok) return { ok: false, places: [] };
+    const data = (await res.json()) as { results?: TomTomPoiResult[] };
+    const places = parseTomTomResults(data.results ?? [], lat, lon, maxMeters);
+    if (customQuery) {
+      const qRes = await fetchTimeout(
+        `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(
+          customQuery
+        )}.json?key=${encodeURIComponent(apiKey)}&lat=${lat}&lon=${lon}&radius=${Math.min(
+          maxMeters,
+          100000
+        )}&limit=15&language=tr-TR&countrySet=TR`,
+        {},
+        6500
+      );
+      if (qRes.ok) {
+        const qData = (await qRes.json()) as { results?: TomTomPoiResult[] };
+        places.push(...parseTomTomResults(qData.results ?? [], lat, lon, maxMeters));
       }
-    });
-
-    const poiPromises = poiTerms.map(async (term) => {
-      const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(
-        term
-      )}.json?key=${encodeURIComponent(apiKey)}&lat=${lat}&lon=${lon}&radius=${Math.min(
-        maxMeters,
-        100000
-      )}&limit=15&language=tr-TR&countrySet=TR`;
-      try {
-        const res = await fetchTimeout(poiUrl, {}, 6500);
-        if (res.status === 401 || res.status === 403) {
-          authErrorStatus = res.status;
-          return [];
-        }
-        if (!res.ok) return [];
-        const data = (await res.json()) as { results?: TomTomPoiResult[] };
-        return parseTomTomResults(data.results ?? [], lat, lon, maxMeters);
-      } catch {
-        return [];
-      }
-    });
-
-    const [nearRes, ...otherBatches] = await Promise.all([
-      fetchTimeout(nearUrl, {}, 6500),
-      ...catPromises,
-      ...poiPromises,
-    ]);
-
-    if (nearRes.status === 401 || nearRes.status === 403) {
-      return { ok: false, status: nearRes.status, places: [] };
     }
-
-    if (nearRes.ok) {
-      const nData = (await nearRes.json()) as { results?: TomTomPoiResult[] };
-      collected.push(...parseTomTomResults(nData.results ?? [], lat, lon, maxMeters));
-    }
-
-    for (const batch of otherBatches) {
-      collected.push(...batch);
-    }
-
-    if (authErrorStatus && collected.length === 0) {
-      return { ok: false, status: authErrorStatus, places: [] };
-    }
-
-    return { ok: true, status: 200, places: collected };
+    return { ok: places.length > 0, places };
   } catch {
-    return { ok: false, status: 500, places: [] };
+    return { ok: false, places: [] };
   }
 }
 
+// ==========================================
+// KATMAN 3: AÇIK HARİTA YEDEK (PHOTON + WIKIPEDIA)
+// ==========================================
 interface PhotonSpec {
   q: string;
   osmTag: string;
@@ -586,59 +749,17 @@ async function fetchWikiGeoPlaces(
   }
 }
 
-function balanceByCategory(all: UnifiedPlace[], maxTotal = 80): UnifiedPlace[] {
-  const byCat = new Map<string, UnifiedPlace[]>();
+function balanceAndSort(all: UnifiedPlace[], maxTotal = 70): UnifiedPlace[] {
   const seen = new Set<string>();
-
+  const unique: UnifiedPlace[] = [];
   for (const p of all) {
     const key = p.name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const list = byCat.get(p.category) ?? [];
-    list.push(p);
-    byCat.set(p.category, list);
+    unique.push(p);
   }
-
-  // Her kategoride hem en yüksek skorlu (öne çıkan 1–15+ km) hem en yakın mekanları harmanla
-  for (const [cat, list] of byCat) {
-    const byScore = [...list].sort(
-      (a, b) => (b.score ?? 0) - (a.score ?? 0) || a.distanceMeters - b.distanceMeters
-    );
-    const byDist = [...list].sort((a, b) => a.distanceMeters - b.distanceMeters);
-    const merged: UnifiedPlace[] = [];
-    const usedIds = new Set<string>();
-    for (let i = 0; i < list.length; i++) {
-      const sPick = byScore[i];
-      if (sPick && !usedIds.has(sPick.id)) {
-        merged.push(sPick);
-        usedIds.add(sPick.id);
-      }
-      const dPick = byDist[i];
-      if (dPick && !usedIds.has(dPick.id)) {
-        merged.push(dPick);
-        usedIds.add(dPick.id);
-      }
-    }
-    byCat.set(cat, merged);
-  }
-
-  const result: UnifiedPlace[] = [];
-  const categories = Array.from(byCat.keys());
-  let round = 0;
-  while (result.length < maxTotal) {
-    let addedInRound = false;
-    for (const cat of categories) {
-      const list = byCat.get(cat)!;
-      if (round < list.length && result.length < maxTotal) {
-        result.push(list[round]);
-        addedInRound = true;
-      }
-    }
-    if (!addedInRound) break;
-    round += 1;
-  }
-
-  return result;
+  unique.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.distanceMeters - b.distanceMeters);
+  return unique.slice(0, maxTotal);
 }
 
 export default async function handler(req: any, res: any) {
@@ -649,6 +770,17 @@ export default async function handler(req: any, res: any) {
 
   if (Number.isNaN(lat) || Number.isNaN(lon)) {
     res.status(400).json({ error: 'Invalid coordinates', places: [] });
+    return;
+  }
+
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radiusKm}_${customQuery.toLowerCase()}`;
+  const cached = serverCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < SERVER_CACHE_TTL_MS) {
+    res.status(200).json({
+      source: cached.source,
+      providerLabel: cached.providerLabel,
+      places: cached.places,
+    });
     return;
   }
 
@@ -668,65 +800,75 @@ export default async function handler(req: any, res: any) {
     };
   }).filter((p) => p.distanceMeters <= maxMeters);
 
-  // Katman 1: TomTom Search API v2 (Vercel Environment Variable)
-  const tomtomKey = process.env.TOMTOM_API_KEY;
-  let tomtomError: string | undefined;
-
-  if (tomtomKey) {
-    const ttRes = await fetchTomTomPlaces(tomtomKey, lat, lon, radiusKm, customQuery);
-    if (ttRes.ok && ttRes.places.length > 0) {
+  // 1. Öncelik: Google Places API (New) — fotoğafsız, yıldız puanlı ve popülerlik sıralı
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+  if (googleKey) {
+    const gRes = await fetchGooglePlaces(googleKey, lat, lon, radiusKm, customQuery);
+    if (gRes.ok && gRes.places.length > 0) {
+      const finalPlaces = balanceAndSort([...gRes.places, ...gemPlaces], 70);
+      serverCache.set(cacheKey, {
+        source: 'google',
+        providerLabel: 'Google Places Canlı',
+        places: finalPlaces,
+        timestamp: Date.now(),
+      });
       res.status(200).json({
-        source: 'tomtom',
-        tomtomEnabled: true,
-        places: balanceByCategory([...ttRes.places, ...gemPlaces], 80),
+        source: 'google',
+        providerLabel: 'Google Places Canlı',
+        places: finalPlaces,
       });
       return;
     }
-    if (ttRes.status === 401 || ttRes.status === 403) {
-      tomtomError = 'TomTom API anahtarı geçersiz veya yetkisiz görünüyor.';
+  }
+
+  // 2. Yedek: TomTom Places API
+  const tomtomKey = process.env.TOMTOM_API_KEY;
+  if (tomtomKey) {
+    const ttRes = await fetchTomTomPlaces(tomtomKey, lat, lon, radiusKm, customQuery);
+    if (ttRes.ok && ttRes.places.length > 0) {
+      const finalPlaces = balanceAndSort([...ttRes.places, ...gemPlaces], 70);
+      serverCache.set(cacheKey, {
+        source: 'tomtom',
+        providerLabel: 'TomTom Places (Yedek)',
+        places: finalPlaces,
+        timestamp: Date.now(),
+      });
+      res.status(200).json({
+        source: 'tomtom',
+        providerLabel: 'TomTom Places (Yedek)',
+        places: finalPlaces,
+      });
+      return;
     }
   }
 
-  // Katman 2: Sıkı osm_tag Photon + Temiz Wikipedia + Türkiye Doğa Harikaları
+  // 3. Son Yedek: Photon + Wikipedia + Doğa Harikaları
   const nearKm = Math.min(radiusKm, 3.5);
   const nearBbox = makePhotonBbox(lat, lon, nearKm);
   const farBbox = makePhotonBbox(lat, lon, radiusKm);
 
   const specs: PhotonSpec[] = [
     { q: 'cafe', osmTag: 'amenity:cafe', bbox: nearBbox, category: 'Kafe & Mola', isIndoor: true, limit: 10 },
-    { q: 'kahve', osmTag: 'amenity:cafe', bbox: nearBbox, category: 'Kafe & Mola', isIndoor: true, limit: 8 },
     { q: 'market', osmTag: 'shop:supermarket', bbox: nearBbox, category: 'Market & Fırın', isIndoor: true, limit: 8 },
-    { q: 'migros', osmTag: 'shop:supermarket', bbox: nearBbox, category: 'Market & Fırın', isIndoor: true, limit: 6 },
     { q: 'fırın', osmTag: 'shop:bakery', bbox: nearBbox, category: 'Market & Fırın', isIndoor: true, limit: 8 },
     { q: 'park', osmTag: 'leisure:park', bbox: nearBbox, category: 'Park & Doğa', isIndoor: false, limit: 10 },
     { q: 'kütüphane', osmTag: 'amenity:library', bbox: nearBbox, category: 'Kütüphane', isIndoor: true, limit: 8 },
-    { q: 'kitap', osmTag: 'shop:books', bbox: nearBbox, category: 'Kitapçı & Kültür', isIndoor: true, limit: 8 },
     { q: 'müze', osmTag: 'tourism:museum', bbox: farBbox, category: 'Müze & Sanat', isIndoor: true, limit: 8 },
   ];
-
-  if (radiusKm >= 4) {
-    specs.push(
-      { q: 'tabiat', osmTag: 'leisure:nature_reserve', bbox: farBbox, category: 'Tarih & Doğa Kaçamağı', isIndoor: false, limit: 10 },
-      { q: 'kale', osmTag: 'historic:castle', bbox: farBbox, category: 'Tarih & Doğa Kaçamağı', isIndoor: false, limit: 8 },
-      { q: 'plaj', osmTag: 'natural:beach', bbox: farBbox, category: 'Göl & Su Kıyısı', isIndoor: false, limit: 10 },
-      { q: 'göl', osmTag: 'natural:water', bbox: farBbox, category: 'Göl & Su Kıyısı', isIndoor: false, limit: 10 }
-    );
-  }
 
   const [photonBatches, wikiPlaces] = await Promise.all([
     Promise.all(specs.map((s) => fetchPhotonSpec(s, lat, lon, maxMeters))),
     fetchWikiGeoPlaces(lat, lon, maxMeters),
   ]);
 
-  const balanced = balanceByCategory(
+  const fallbackPlaces = balanceAndSort(
     [...gemPlaces, ...photonBatches.flat(), ...wikiPlaces],
     60
   );
 
   res.status(200).json({
     source: 'hybrid',
-    tomtomEnabled: false,
-    tomtomError,
-    places: balanced,
+    providerLabel: 'Açık Harita',
+    places: fallbackPlaces,
   });
 }

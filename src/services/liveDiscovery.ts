@@ -432,13 +432,13 @@ async function clientPhotonFallback(
 
 interface CacheEntry {
   places: NearbyPlace[];
-  source: 'tomtom' | 'hybrid';
-  tomtomEnabled: boolean;
+  source: 'google' | 'tomtom' | 'hybrid';
+  providerLabel: string;
   timestamp: number;
 }
 
 const placesCache = new Map<string, CacheEntry>();
-const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_TTL_MS = 30 * 60 * 1000;
 
 export async function fetchNearbyPlaces(
   lat: number,
@@ -448,9 +448,8 @@ export async function fetchNearbyPlaces(
   queryFilter = ''
 ): Promise<{
   places: NearbyPlace[];
-  source: 'tomtom' | 'hybrid';
-  tomtomEnabled: boolean;
-  tomtomError?: string;
+  source: 'google' | 'tomtom' | 'hybrid';
+  providerLabel: string;
 }> {
   const clampedKm = Math.max(0.5, Math.min(100, radiusKm));
   const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${clampedKm}_${queryFilter
@@ -463,7 +462,7 @@ export async function fetchNearbyPlaces(
       return {
         places: cached.places,
         source: cached.source,
-        tomtomEnabled: cached.tomtomEnabled,
+        providerLabel: cached.providerLabel,
       };
     }
   }
@@ -473,28 +472,26 @@ export async function fetchNearbyPlaces(
     const res = await fetchWithTimeout(
       `/api/places?lat=${lat}&lon=${lon}&radiusKm=${clampedKm}${qParam}`,
       {},
-      9000
+      9500
     );
     if (res.ok) {
       const json = (await res.json()) as {
-        source?: 'tomtom' | 'hybrid';
-        tomtomEnabled?: boolean;
-        tomtomError?: string;
+        source?: 'google' | 'tomtom' | 'hybrid';
+        providerLabel?: string;
         places?: NearbyPlace[];
       };
       if (Array.isArray(json.places) && json.places.length > 0) {
         const entry: CacheEntry = {
           places: json.places,
           source: json.source ?? 'hybrid',
-          tomtomEnabled: Boolean(json.tomtomEnabled),
+          providerLabel: json.providerLabel ?? 'Çevre Keşfi',
           timestamp: Date.now(),
         };
         placesCache.set(cacheKey, entry);
         return {
           places: entry.places,
           source: entry.source,
-          tomtomEnabled: entry.tomtomEnabled,
-          tomtomError: json.tomtomError,
+          providerLabel: entry.providerLabel,
         };
       }
     }
@@ -507,7 +504,7 @@ export async function fetchNearbyPlaces(
     placesCache.set(cacheKey, {
       places: fallbackPlaces,
       source: 'hybrid',
-      tomtomEnabled: false,
+      providerLabel: 'Açık Harita',
       timestamp: Date.now(),
     });
   }
@@ -515,7 +512,7 @@ export async function fetchNearbyPlaces(
   return {
     places: fallbackPlaces,
     source: 'hybrid',
-    tomtomEnabled: false,
+    providerLabel: 'Açık Harita',
   };
 }
 

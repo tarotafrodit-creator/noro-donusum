@@ -73,7 +73,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<'plan' | 'places' | 'explore' | 'neuro'>('plan');
   const [crisisOpen, setCrisisOpen] = useState(false);
   const [loadingLive, setLoadingLive] = useState(false);
-  const [tomtomEnabled, setTomtomEnabled] = useState(false);
+  const [providerLabel, setProviderLabel] = useState('Çevre Keşfi');
   const [toast, setToast] = useState<string | null>(null);
   const swapCountRef = useRef(1);
 
@@ -111,7 +111,7 @@ export function App() {
           fetchLiveTVShows(),
         ]);
 
-        setTomtomEnabled(placeRes.tomtomEnabled);
+        setProviderLabel(placeRes.providerLabel);
 
         setState((prev) => {
           const nextPlaces =
@@ -297,9 +297,9 @@ export function App() {
   const handlePlacesUpdated = (
     places: NearbyPlace[],
     loc: LocationProfile,
-    ttEnabled: boolean
+    nextProviderLabel: string
   ) => {
-    setTomtomEnabled(ttEnabled);
+    setProviderLabel(nextProviderLabel);
     setState((prev) => ({
       ...prev,
       profile: { ...prev.profile, location: loc },
@@ -637,7 +637,7 @@ export function App() {
             <PlacesExplorer
               homeLocation={state.profile.location}
               initialPlaces={state.nearbyPlaces}
-              tomtomEnabled={tomtomEnabled}
+              providerLabel={providerLabel}
               onAddToPlan={handleAddFromExplorer}
               onSetAsHomeLocation={handleSetAsHomeLocation}
               onPlacesUpdated={handlePlacesUpdated}

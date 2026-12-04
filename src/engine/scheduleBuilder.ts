@@ -224,8 +224,13 @@ function makePlaceBlock(
     Manzara: `${distText} ötedeki ${place.name} noktasında yürüyüş ve manzara molası`,
   };
 
+  const ratingPart = place.rating
+    ? ` • ★ ${place.rating.toFixed(1)}${place.userRatingsTotal ? ` (${place.userRatingsTotal})` : ''}`
+    : '';
   const sourceTag =
-    place.source === 'tomtom'
+    place.source === 'google'
+      ? 'Google Places'
+      : place.source === 'tomtom'
       ? 'TomTom Canlı'
       : place.isDayTrip
       ? 'Çevre Kaçamağı'
@@ -240,7 +245,7 @@ function makePlaceBlock(
     domain: 'outdoor_local',
     title: actionByCat[place.category],
     description: `Konumuna yaklaşık ${distText} mesafede gerçek bir ${place.category.toLowerCase()} noktası${place.address ? ` (${place.address})` : ''}. Evdeki tetikleyici ortamdan uzaklaşıp çevreni keşfetmek için harika bir fırsat.`,
-    meta: `${place.category} • ${distText}`,
+    meta: `${place.category} • ${distText}${ratingPart}`,
     externalUrl: getPlaceMapUrl(place),
     points: slot.duration >= 60 ? 3 : 2,
     completed: false,
