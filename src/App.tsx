@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Brain, Calendar, Compass, Gift } from 'lucide-react';
+import { Brain, Calendar, Compass, Gift, MapPin } from 'lucide-react';
 import type {
   AppState,
   CravingLog,
   FixedBlock,
   HabitTarget,
+  LocationProfile,
+  NearbyPlace,
   RewardItem,
   ScheduleBlock,
   TriggerEmotion,
@@ -30,6 +32,7 @@ import {
 import { Header } from './components/Header';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { DailyScheduleView } from './components/DailyScheduleView';
+import { PlacesExplorer } from './components/PlacesExplorer';
 import {
   DiscoveryExplorer,
   type ExplorerAddPayload,
@@ -67,9 +70,10 @@ function loadState(): AppState {
 
 export function App() {
   const [state, setState] = useState<AppState>(loadState);
-  const [activeTab, setActiveTab] = useState<'plan' | 'explore' | 'neuro'>('plan');
+  const [activeTab, setActiveTab] = useState<'plan' | 'places' | 'explore' | 'neuro'>('plan');
   const [crisisOpen, setCrisisOpen] = useState(false);
   const [loadingLive, setLoadingLive] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const swapCountRef = useRef(1);
 
@@ -91,7 +95,8 @@ export function App() {
     async (
       targetProfile?: UserProfile,
       targetHabit?: HabitTarget,
-      rebuildSchedule = true
+      rebuildSchedule = true,
+      forceRefresh = false
     ) => {
       const activeProfile = targetProfile ?? state.profile;
       const activeHabit = targetHabit ?? state.habitTarget;
@@ -101,31 +106,38 @@ export function App() {
       try {
         const [weather, placeRes, wikiTopics, liveShows] = await Promise.all([
           fetchWeather(lat, lon),
-          fetchNearbyPlaces(lat, lon, searchRadiusKm || 15),
+          fetchNearbyPlaces(lat, lon, searchRadiusKm || 15, forceRefresh),
           fetchWikipediaTopics(6),
           fetchLiveTVShows(),
         ]);
-        const nearbyPlaces = placeRes.places;
+
+        setGoogleEnabled(placeRes.googleEnabled);
 
         setState((prev) => {
+          const nextPlaces =
+            placeRes.places.length > 0 ? placeRes.places : prev.nearbyPlaces;
+          const nextWiki = wikiTopics.length > 0 ? wikiTopics : prev.wikiTopics;
+          const nextShows = liveShows.length > 0 ? liveShows : prev.liveShows;
+          const nextWeather = weather ?? prev.weather;
+
           const nextSchedule = rebuildSchedule
             ? buildFullDaySchedule({
                 profile: activeProfile,
                 habitTarget: activeHabit,
-                weather,
-                nearbyPlaces,
-                wikiTopics,
-                liveShows,
+                weather: nextWeather,
+                nearbyPlaces: nextPlaces,
+                wikiTopics: nextWiki,
+                liveShows: nextShows,
                 seedOffset: prev.metrics.cleanDays,
               })
             : prev.schedule;
 
           return {
             ...prev,
-            weather,
-            nearbyPlaces,
-            wikiTopics,
-            liveShows,
+            weather: nextWeather,
+            nearbyPlaces: nextPlaces,
+            wikiTopics: nextWiki,
+            liveShows: nextShows,
             schedule: nextSchedule,
           };
         });
@@ -136,10 +148,9 @@ export function App() {
     [state.profile, state.habitTarget]
   );
 
-  // İlk açılışta (eğer onboarded ise ve canlı veri yoksa) canlı kaynakları çek
   useEffect(() => {
     if (state.onboarded && state.nearbyPlaces.length === 0 && !state.weather) {
-      void refreshLiveSources(state.profile, state.habitTarget, true);
+      void refreshLiveSources(state.profile, state.habitTarget, true, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -183,7 +194,7 @@ export function App() {
     }));
 
     showToast('Boş zamanların hesaplandı ve tam gün planın kuruldu! Çevre mekanları çekiliyor...');
-    void refreshLiveSources(profile, habitTarget, true);
+    void refreshLiveSources(profile, habitTarget, true, false);
   };
 
   const handleToggleBlock = (blockId: string) => {
@@ -267,7 +278,33 @@ export function App() {
     showToast(
       `Keşif mesafesi ${km < 1 ? `${km * 1000} m` : `${km} km`} olarak güncellendi; çevre taranıyor...`
     );
-    void refreshLiveSources(updatedProfile, state.habitTarget, true);
+    void refreshLiveSources(updatedProfile, state.habitTarget, true, false);
+  };
+
+  const handleSetAsHomeLocation = (loc: LocationProfile) => {
+    const updatedProfile: UserProfile = {
+      ...state.profile,
+      location: loc,
+    };
+    setState((prev) => ({
+      ...prev,
+      profile: updatedProfile,
+    }));
+    showToast(`Ev konumun "${loc.cityLabel}" olarak güncellendi!`);
+    void refreshLiveSources(updatedProfile, state.habitTarget, true, false);
+  };
+
+  const handlePlacesUpdated = (
+    places: NearbyPlace[],
+    loc: LocationProfile,
+    gEnabled: boolean
+  ) => {
+    setGoogleEnabled(gEnabled);
+    setState((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, location: loc },
+      nearbyPlaces: places,
+    }));
   };
 
   const handleUpdateFixedBlocks = (blocks: FixedBlock[]) => {
@@ -330,7 +367,6 @@ export function App() {
 
   const handleAddFromExplorer = (item: ExplorerAddPayload) => {
     setState((prev) => {
-      // İlk tamamlanmamış 'planned' bloğu bununla değiştir veya yoksa sona ekle
       const targetIdx = prev.schedule.findIndex(
         (b) => b.kind === 'planned' && !b.completed
       );
@@ -508,7 +544,7 @@ export function App() {
         />
       ) : (
         <main className="container" style={{ paddingTop: 24, paddingBottom: 56, flex: 1 }}>
-          {/* Sekme Navigasyonu */}
+          {/* 4 Sekmeli Navigasyon */}
           <div
             style={{
               display: 'flex',
@@ -525,11 +561,18 @@ export function App() {
               Tam Gün Planım
             </button>
             <button
+              className={`btn ${activeTab === 'places' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setActiveTab('places')}
+            >
+              <MapPin size={17} />
+              Mekan & Harita Keşfi
+            </button>
+            <button
               className={`btn ${activeTab === 'explore' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setActiveTab('explore')}
             >
               <Compass size={17} />
-              Keşif Havuzu (Canlı & 110+ Öneri)
+              Ev & Kültür Havuzu
             </button>
             <button
               className={`btn ${activeTab === 'neuro' ? 'btn-primary' : 'btn-secondary'}`}
@@ -552,7 +595,9 @@ export function App() {
                   onToggleBlock={handleToggleBlock}
                   onSwapBlock={handleSwapBlock}
                   onRegenerateAll={handleRegenerateAll}
-                  onRefreshLive={() => void refreshLiveSources(state.profile, state.habitTarget, true)}
+                  onRefreshLive={() =>
+                    void refreshLiveSources(state.profile, state.habitTarget, true, true)
+                  }
                   onChangeRadiusKm={handleChangeRadiusKm}
                   onUpdateFixedBlocks={handleUpdateFixedBlocks}
                   onAddCustomBlock={handleAddCustomBlock}
@@ -588,16 +633,23 @@ export function App() {
                 </div>
               </div>
             </div>
+          ) : activeTab === 'places' ? (
+            <PlacesExplorer
+              homeLocation={state.profile.location}
+              initialPlaces={state.nearbyPlaces}
+              googleEnabled={googleEnabled}
+              onAddToPlan={handleAddFromExplorer}
+              onSetAsHomeLocation={handleSetAsHomeLocation}
+              onPlacesUpdated={handlePlacesUpdated}
+            />
           ) : activeTab === 'explore' ? (
             <DiscoveryExplorer
-              cityLabel={state.profile.location.cityLabel}
-              searchRadiusKm={state.profile.location.searchRadiusKm || 15}
-              nearbyPlaces={state.nearbyPlaces}
               wikiTopics={state.wikiTopics}
               liveShows={state.liveShows}
               loadingLive={loadingLive}
-              onChangeRadiusKm={handleChangeRadiusKm}
-              onRefreshLive={() => void refreshLiveSources(state.profile, state.habitTarget, false)}
+              onRefreshLive={() =>
+                void refreshLiveSources(state.profile, state.habitTarget, false, true)
+              }
               onAddToPlan={handleAddFromExplorer}
             />
           ) : (
