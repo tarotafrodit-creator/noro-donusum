@@ -38,6 +38,12 @@ export function minutesToTime(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export function toWakeRelativeMinutes(timeStr: string, wakeTime: string): number {
+  const wakeMin = timeToMinutes(wakeTime);
+  const m = timeToMinutes(timeStr);
+  return m < wakeMin ? m + 1440 : m;
+}
+
 export function getDefaultFixedBlocks(workStatus: WorkStatus): FixedBlock[] {
   switch (workStatus) {
     case 'full_time':
@@ -127,11 +133,11 @@ export function computeFreeWindows(
 }
 
 function getTimeBucket(minuteOfDay: number): 'morning' | 'midday' | 'evening' | 'night' {
-  const m = minuteOfDay % 1440;
+  const m = ((minuteOfDay % 1440) + 1440) % 1440;
+  if (m < 5 * 60 || m >= 21 * 60 + 30) return 'night';
   if (m < 11 * 60 + 30) return 'morning';
   if (m < 17 * 60 + 30) return 'midday';
-  if (m < 21 * 60 + 30) return 'evening';
-  return 'night';
+  return 'evening';
 }
 
 function pickFromArray<T>(arr: T[], seed: number): T {
@@ -680,12 +686,12 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     blocks.push(makeCatalogBlock(slot, chosen, idx));
   });
 
-  // Tüm blokları saate göre sırala
-  blocks.sort((a, b) => {
-    const am = timeToMinutes(a.startTime);
-    const bm = timeToMinutes(b.startTime);
-    return am - bm;
-  });
+  // Tüm blokları uyanış saatinden uyku saatine göre (gece 12 sonrası en alta gelecek şekilde) sırala
+  blocks.sort(
+    (a, b) =>
+      toWakeRelativeMinutes(a.startTime, profile.wakeTime) -
+      toWakeRelativeMinutes(b.startTime, profile.wakeTime)
+  );
 
   return blocks;
 }

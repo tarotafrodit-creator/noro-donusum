@@ -10,6 +10,7 @@ import {
   Film,
   Lock,
   MapPin,
+  Moon,
   Plus,
   RefreshCw,
   Shuffle,
@@ -20,7 +21,7 @@ import {
   Users,
   Utensils,
 } from 'lucide-react';
-import { computeFreeWindows } from '../engine/scheduleBuilder';
+import { computeFreeWindows, toWakeRelativeMinutes } from '../engine/scheduleBuilder';
 import { SegmentedArcGauge } from './SegmentedArcGauge';
 import type {
   ActivityDomain,
@@ -134,6 +135,16 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
     () =>
       computeFreeWindows(profile.wakeTime, profile.sleepTime, profile.fixedBlocks),
     [profile.wakeTime, profile.sleepTime, profile.fixedBlocks]
+  );
+
+  const sortedSchedule = useMemo(
+    () =>
+      [...schedule].sort(
+        (a, b) =>
+          toWakeRelativeMinutes(a.startTime, profile.wakeTime) -
+          toWakeRelativeMinutes(b.startTime, profile.wakeTime)
+      ),
+    [schedule, profile.wakeTime]
   );
 
   const freeHours = Math.floor(freeSummary.totalFreeMinutes / 60);
@@ -446,8 +457,9 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
 
       {/* Günlük Zaman Akışı (Minimal Beyaz Kartlar) */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {schedule.map((block) => {
+        {sortedSchedule.map((block) => {
           const isFixed = block.kind === 'fixed';
+          const isSleep = block.id === 'ess-sleep';
           const visual = DOMAIN_STYLE[block.domain];
 
           return (
@@ -463,11 +475,19 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
                 <div
                   className="task-avatar"
                   style={{
-                    backgroundColor: isFixed ? 'var(--bg-elevated)' : visual.bg,
-                    color: isFixed ? 'var(--text-muted)' : visual.color,
+                    backgroundColor: isFixed
+                      ? 'var(--bg-elevated)'
+                      : isSleep
+                      ? 'rgba(99, 102, 241, 0.13)'
+                      : visual.bg,
+                    color: isFixed
+                      ? 'var(--text-muted)'
+                      : isSleep
+                      ? 'var(--indigo)'
+                      : visual.color,
                   }}
                 >
-                  {isFixed ? <Lock size={18} /> : visual.icon}
+                  {isFixed ? <Lock size={18} /> : isSleep ? <Moon size={20} /> : visual.icon}
                 </div>
 
                 {/* Orta İçerik */}

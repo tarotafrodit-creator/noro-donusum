@@ -22,6 +22,7 @@ import {
   getAlternativeForBlock,
   minutesToTime,
   timeToMinutes,
+  toWakeRelativeMinutes,
 } from './engine/scheduleBuilder';
 import {
   fetchLiveTVShows,
@@ -369,7 +370,9 @@ export function App() {
     setState((prev) => ({
       ...prev,
       schedule: [...prev.schedule, newBlock].sort(
-        (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)
+        (a, b) =>
+          toWakeRelativeMinutes(a.startTime, prev.profile.wakeTime) -
+          toWakeRelativeMinutes(b.startTime, prev.profile.wakeTime)
       ),
       metrics: {
         ...prev.metrics,
