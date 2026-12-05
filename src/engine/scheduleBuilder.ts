@@ -203,6 +203,21 @@ function isPlaceAllowedForSlot(
   return true;
 }
 
+function minGapFromRanges(
+  start: number,
+  end: number,
+  ranges: { start: number; end: number }[]
+): number {
+  if (ranges.length === 0) return Infinity;
+  let minGap = Infinity;
+  for (const r of ranges) {
+    if (end > r.start && start < r.end) return 0;
+    const gap = end <= r.start ? r.start - end : start - r.end;
+    if (gap < minGap) minGap = gap;
+  }
+  return minGap;
+}
+
 function makePlaceBlock(
   slot: TimeWindow,
   place: NearbyPlace,
@@ -341,6 +356,16 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
 
   let remainingWindows = [...windows];
   const blocks: ScheduleBlock[] = [];
+  const mealRanges: { start: number; end: number }[] = [];
+  const usedPlaceIds = new Set<string>();
+  const dayCycle = (((new Date().getDay() + seedOffset) % 7) + 7) % 7;
+  const allowRestaurantToday = dayCycle === 1 || dayCycle === 4 || dayCycle === 6;
+  const allowCafeToday = dayCycle === 0 || dayCycle === 2 || dayCycle === 5;
+  let outdoorCountToday = 0;
+  let cafeCountToday = 0;
+  let restaurantCountToday = 0;
+  let kitchenCountToday = 0;
+  let lastOutdoorEnd = -999;
 
   // 1. Sabit blokları yerleştir
   for (const item of normalizedFixed) {
@@ -362,7 +387,7 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
 
   // 2. Temel Öz-Bakım Blokları (Kahvaltı, Öğle, Akşam Yemeği, Uyku Hazırlığı)
   if (profile.includeMealsAndBasics && remainingWindows.length > 0) {
-    // Kahvaltı: ilk uygun pencerenin başında (25 dk)
+    // Kahvaltı: ilk uygun pencerenin başında (25-30 dk)
     const firstWin = remainingWindows[0];
     if (firstWin && firstWin.duration >= 20) {
       const dur = Math.min(30, firstWin.duration);
@@ -382,18 +407,24 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
         completed: false,
         sourceTag: 'Öğün & Öz-Bakım',
       });
+      mealRanges.push({ start: bStart, end: bEnd });
       remainingWindows = subtractRange(remainingWindows, bStart, bEnd);
     }
 
-    // Öğle Yemeği: 11:30 - 14:30 arası boşluk ara
-    const lunchWin = remainingWindows.find(
-      (w) => w.start < 14 * 60 + 30 && w.end > 11 * 60 + 30 && w.duration >= 20
-    );
+    // Öğle Yemeği: kahvaltıdan en az 3.5 saat (210 dk) sonra ve 12:00 - 15:45 arasında başlasın
+    const breakfastEnd = mealRanges[0]?.end ?? 0;
+    const lunchEarliest = Math.max(12 * 60, breakfastEnd > 0 ? breakfastEnd + 210 : 12 * 60);
+    const lunchLatestStart = 15 * 60 + 45;
+    const lunchWin = remainingWindows.find((w) => {
+      const candidateStart = Math.max(w.start, lunchEarliest);
+      return (
+        candidateStart <= lunchLatestStart &&
+        candidateStart + 20 <= Math.min(w.end, lunchLatestStart + 40)
+      );
+    });
     if (lunchWin) {
-      const lStart = Math.max(lunchWin.start, 12 * 60);
-      const maxEnd = Math.min(lunchWin.end, lStart + 40);
-      const lEnd = maxEnd > lStart + 15 ? maxEnd : Math.min(lunchWin.end, lunchWin.start + 30);
-      const actualStart = maxEnd > lStart + 15 ? lStart : lunchWin.start;
+      const actualStart = Math.max(lunchWin.start, lunchEarliest);
+      const lEnd = Math.min(lunchWin.end, actualStart + 40);
       blocks.push({
         id: `ess-lunch`,
         startTime: minutesToTime(actualStart),
@@ -408,16 +439,23 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
         completed: false,
         sourceTag: 'Öğün & Öz-Bakım',
       });
+      mealRanges.push({ start: actualStart, end: lEnd });
       remainingWindows = subtractRange(remainingWindows, actualStart, lEnd);
     }
 
-    // Akşam Yemeği: 17:45 - 21:00 arası boşluk ara
-    const dinnerWin = remainingWindows.find(
-      (w) => w.start < 21 * 60 && w.end > 17 * 60 + 45 && w.duration >= 25
+    // Akşam Yemeği: bir önceki öğünden en az 3.5 saat (210 dk) sonra ve 18:30 - 21:15 arasında başlasın
+    const lastMealEnd = mealRanges[mealRanges.length - 1]?.end ?? 0;
+    const dinnerEarliest = Math.max(
+      18 * 60 + 30,
+      lastMealEnd > 0 ? lastMealEnd + 210 : 18 * 60 + 30
     );
+    const dinnerLatestStart = 21 * 60 + 15;
+    const dinnerWin = remainingWindows.find((w) => {
+      const candidateStart = Math.max(w.start, dinnerEarliest);
+      return candidateStart <= dinnerLatestStart && candidateStart + 25 <= w.end;
+    });
     if (dinnerWin) {
-      const dStart = Math.max(dinnerWin.start, 18 * 60 + 30);
-      const candidateStart = dStart + 25 <= dinnerWin.end ? dStart : dinnerWin.start;
+      const candidateStart = Math.max(dinnerWin.start, dinnerEarliest);
       const dEnd = Math.min(dinnerWin.end, candidateStart + 40);
       blocks.push({
         id: `ess-dinner`,
@@ -433,7 +471,49 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
         completed: false,
         sourceTag: 'Öğün & Öz-Bakım',
       });
+      mealRanges.push({ start: candidateStart, end: dEnd });
       remainingWindows = subtractRange(remainingWindows, candidateStart, dEnd);
+    }
+
+    // Haftada 3 gün, ekstra yemek eklemek yerine mevcut öğle (veya akşam) öğününü dışarıda gerçek bir restorana çevir
+    if (allowRestaurantToday && restaurantCountToday === 0) {
+      const radiusKm = profile.location.searchRadiusKm || 15;
+      const badWeather = weather?.isRainyOrBad ?? false;
+      const mealTargetIdx = blocks.findIndex((b) => b.id === 'ess-lunch');
+      const fallbackDinnerIdx =
+        mealTargetIdx !== -1 ? mealTargetIdx : blocks.findIndex((b) => b.id === 'ess-dinner');
+
+      if (fallbackDinnerIdx !== -1) {
+        const targetMeal = blocks[fallbackDinnerIdx];
+        const targetStart = timeToMinutes(targetMeal.startTime);
+        const targetEnd = targetStart + targetMeal.durationMinutes;
+        const restaurantPool = nearbyPlaces.filter(
+          (p) =>
+            p.category === 'Restoran & Yemek' &&
+            (!badWeather || p.isIndoor) &&
+            isPlaceAllowedForSlot(p, 55, radiusKm)
+        );
+        if (restaurantPool.length > 0) {
+          const restPlace = pickFromArray(restaurantPool, seedOffset + dayCycle);
+          const restSlot: TimeWindow = {
+            start: targetStart,
+            end: targetEnd,
+            duration: targetMeal.durationMinutes,
+          };
+          const restBlock = makePlaceBlock(restSlot, restPlace, fallbackDinnerIdx);
+          blocks[fallbackDinnerIdx] = {
+            ...restBlock,
+            id: targetMeal.id,
+            kind: 'essential',
+            points: targetMeal.points,
+            completed: false,
+          };
+          usedPlaceIds.add(restPlace.id);
+          restaurantCountToday = 1;
+          outdoorCountToday = 1;
+          lastOutdoorEnd = targetEnd;
+        }
+      }
     }
 
     // Gece Uyku Hazırlığı: son pencerenin son 25-30 dk'sı
@@ -463,7 +543,6 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
   // 3. Kalan TÜM boş zaman pencerelerini 0 boşluk kalacak şekilde planla
   const slots = splitFreeSlots(remainingWindows);
   const usedTitles = new Set<string>();
-  const usedPlaceIds = new Set<string>();
   let wikiCursor = 0;
   let showCursor = 0;
 
@@ -472,15 +551,46 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     const badWeather = weather?.isRainyOrBad ?? false;
     const isNight = bucket === 'night';
 
-    // Çeşitli kaynaklardan döngüsel ve akıllı seçim yap:
-    // Her ~3. uygun gündüz/akşam bloğunda yakındaki gerçek mekan öner (hava uygunsa veya kapalı mekansa)
+    // Dış mekan & kafe/restoran kısıtları: günde en fazla 2 dışarı çıkış, en az 2.5 saat ara, saat 20:00 öncesi
     const radiusKm = profile.location.searchRadiusKm || 15;
-    const eligiblePlaces = nearbyPlaces.filter((p) => {
-      if (usedPlaceIds.has(p.id)) return false;
-      if (isNight) return false;
-      if (badWeather && !p.isIndoor) return false;
-      return isPlaceAllowedForSlot(p, slot.duration, radiusKm);
-    });
+    const canGoOutNow =
+      outdoorCountToday < 2 &&
+      slot.start < 20 * 60 &&
+      slot.start - lastOutdoorEnd >= 150;
+
+    const eligiblePlaces = canGoOutNow
+      ? nearbyPlaces.filter((p) => {
+          if (usedPlaceIds.has(p.id)) return false;
+          if (isNight) return false;
+          if (badWeather && !p.isIndoor) return false;
+          if (!isPlaceAllowedForSlot(p, slot.duration, radiusKm)) return false;
+
+          if (p.category === 'Restoran & Yemek') {
+            if (profile.includeMealsAndBasics) return false;
+            const inMealHours =
+              (slot.start >= 12 * 60 && slot.start <= 14 * 60 + 30) ||
+              (slot.start >= 18 * 60 + 30 && slot.start <= 20 * 60);
+            return (
+              allowRestaurantToday &&
+              restaurantCountToday === 0 &&
+              inMealHours &&
+              minGapFromRanges(slot.start, slot.end, mealRanges) >= 210
+            );
+          }
+
+          if (p.category === 'Kafe & Mola') {
+            return (
+              allowCafeToday &&
+              cafeCountToday === 0 &&
+              slot.start >= 10 * 60 &&
+              slot.start <= 19 * 60 + 30 &&
+              minGapFromRanges(slot.start, slot.end, mealRanges) >= 90
+            );
+          }
+
+          return true;
+        })
+      : [];
 
     const wantLocalPlace =
       eligiblePlaces.length > 0 &&
@@ -489,8 +599,19 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       (idx % 3 === 1 || (slot.duration >= 50 && idx % 2 === 1));
 
     if (wantLocalPlace) {
-      const chosen = pickFromArray(eligiblePlaces, idx + seedOffset);
+      const nonFoodPlaces = eligiblePlaces.filter(
+        (p) => p.category !== 'Kafe & Mola' && p.category !== 'Restoran & Yemek'
+      );
+      const placePool = nonFoodPlaces.length > 0 ? nonFoodPlaces : eligiblePlaces;
+      const chosen = pickFromArray(placePool, idx + seedOffset);
       usedPlaceIds.add(chosen.id);
+      outdoorCountToday += 1;
+      lastOutdoorEnd = slot.end;
+      if (chosen.category === 'Kafe & Mola') cafeCountToday += 1;
+      if (chosen.category === 'Restoran & Yemek') {
+        restaurantCountToday += 1;
+        mealRanges.push({ start: slot.start, end: slot.end });
+      }
       blocks.push(makePlaceBlock(slot, chosen, idx));
       return;
     }
@@ -523,9 +644,13 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       return;
     }
 
-    // Katalogdan süre, zaman dilimi ve tekrarsızlık filtreli en iyi aktiviteyi seç
+    // Katalogdan süre, zaman dilimi, öğün boşluğu ve tekrarsızlık filtreli aktivite seç
+    const kitchenAllowed =
+      kitchenCountToday < 1 && minGapFromRanges(slot.start, slot.end, mealRanges) >= 120;
+
     const candidates = ALL_CATALOG_ACTIVITIES.filter((act) => {
       if (usedTitles.has(act.title)) return false;
+      if (act.domain === 'kitchen' && !kitchenAllowed) return false;
       if (slot.duration < act.minMinutes - 5) return false;
       if (slot.duration > act.maxMinutes + 25 && act.maxMinutes < 45) return false;
       if (act.timePreference && !act.timePreference.includes(bucket)) return false;
@@ -535,9 +660,14 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     const fallbackCandidates =
       candidates.length > 0
         ? candidates
-        : ALL_CATALOG_ACTIVITIES.filter((act) => !usedTitles.has(act.title));
+        : ALL_CATALOG_ACTIVITIES.filter(
+            (act) => !usedTitles.has(act.title) && (act.domain !== 'kitchen' || kitchenAllowed)
+          );
 
-    const pool = fallbackCandidates.length > 0 ? fallbackCandidates : ALL_CATALOG_ACTIVITIES;
+    const pool =
+      fallbackCandidates.length > 0
+        ? fallbackCandidates
+        : ALL_CATALOG_ACTIVITIES.filter((act) => act.domain !== 'kitchen');
 
     // Çeşitliliği artırmak için bir önceki blokla aynı domain olmamasını tercih et
     const prevDomain = blocks[blocks.length - 1]?.domain;
@@ -546,6 +676,7 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
 
     const chosen = pickFromArray(finalPool, idx * 7 + seedOffset + Math.floor(slot.start / 15));
     usedTitles.add(chosen.title);
+    if (chosen.domain === 'kitchen') kitchenCountToday += 1;
     blocks.push(makeCatalogBlock(slot, chosen, idx));
   });
 
@@ -564,27 +695,42 @@ export function getAlternativeForBlock(
   params: ScheduleBuildParams,
   attemptOffset: number
 ): ScheduleBlock {
-  // Öğün / öz-bakım bloğuysa yeni yemek fikri getir
+  // Öğün / öz-bakım bloğuysa yeni ev yemeği fikri getir (dışarı restorandan eve dönüş dahil)
   if (block.kind === 'essential') {
     if (block.id.includes('breakfast')) {
       const idea = pickFromArray(MEAL_IDEAS.breakfast, attemptOffset + 2);
       return {
         ...block,
+        domain: 'essential',
+        title: 'Kahvaltı & Güne Beslenerek Başla',
         description: `Alternatif öneri: ${idea}`,
+        meta: 'Temel Öz-Bakım • Öğün',
+        externalUrl: undefined,
+        sourceTag: 'Öğün & Öz-Bakım',
       };
     }
     if (block.id.includes('lunch')) {
       const idea = pickFromArray(MEAL_IDEAS.lunch, attemptOffset + 2);
       return {
         ...block,
+        domain: 'essential',
+        title: 'Öğle Yemeği & Kısa Ekran Molası',
         description: `Alternatif öneri: ${idea}`,
+        meta: 'Temel Öz-Bakım • Öğün',
+        externalUrl: undefined,
+        sourceTag: 'Öğün & Öz-Bakım',
       };
     }
     if (block.id.includes('dinner')) {
       const idea = pickFromArray(MEAL_IDEAS.dinner, attemptOffset + 2);
       return {
         ...block,
+        domain: 'essential',
+        title: 'Akşam Yemeği (Ekransız Masa)',
         description: `Alternatif öneri: ${idea}`,
+        meta: 'Temel Öz-Bakım • Öğün',
+        externalUrl: undefined,
+        sourceTag: 'Öğün & Öz-Bakım',
       };
     }
   }
@@ -602,7 +748,13 @@ export function getAlternativeForBlock(
 
   const radiusKm = params.profile.location.searchRadiusKm || 15;
   for (const p of params.nearbyPlaces) {
-    if (bucket === 'night') continue;
+    if (bucket === 'night' || slot.start >= 20 * 60) continue;
+    if (
+      (p.category === 'Restoran & Yemek' || p.category === 'Kafe & Mola') &&
+      slot.start >= 19 * 60 + 30
+    ) {
+      continue;
+    }
     if (badWeather && !p.isIndoor) continue;
     if (!isPlaceAllowedForSlot(p, slot.duration, radiusKm)) continue;
     const b = makePlaceBlock(slot, p, attemptOffset);
