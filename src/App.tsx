@@ -55,6 +55,7 @@ import { AccountSyncCard } from './components/AccountSyncCard';
 
 const STORAGE_KEY = 'noro_donusum_state_v2';
 const WARM_UI_FLAG = 'noro_theme_v3_warm';
+const PENDING_ONBOARDING_UPLOAD_KEY = 'noro_pending_onboarding_upload';
 
 function loadState(): AppState {
   try {
@@ -213,7 +214,24 @@ export function App() {
         return;
       }
 
-      if (cloud.state && cloud.state.onboarded) {
+      const hasPendingOnboardingUpload =
+        localStorage.getItem(PENDING_ONBOARDING_UPLOAD_KEY) === '1';
+
+      if (hasPendingOnboardingUpload) {
+        localStorage.removeItem(PENDING_ONBOARDING_UPLOAD_KEY);
+        const saved = await saveUserCloudState(user, stateRef.current);
+        if (!active) return;
+        if (saved.error) {
+          setSyncStatus('error');
+        } else {
+          setLastSyncedAt(saved.updatedAt ?? new Date().toISOString());
+          setSyncStatus('saved');
+          showToast('Google hesabın bağlandı ve yeni planın kaydedildi!');
+        }
+        if (stateRef.current.nearbyPlaces.length === 0 || !stateRef.current.weather) {
+          void refreshLiveSources(stateRef.current.profile, stateRef.current.habitTarget, true, false);
+        }
+      } else if (cloud.state && cloud.state.onboarded) {
         const mergedProfile: UserProfile = {
           ...stateRef.current.profile,
           ...(cloud.state.profile ?? {}),
@@ -378,6 +396,47 @@ export function App() {
 
     showToast('Boş zamanların hesaplandı ve tam gün planın kuruldu! Çevre mekanları çekiliyor...');
     void refreshLiveSources(profile, habitTarget, true, false);
+  };
+
+  const handleCompleteOnboardingWithGoogle = (
+    profile: UserProfile,
+    habitTarget: HabitTarget,
+    rewards: RewardItem[]
+  ) => {
+    const initialSchedule = buildFullDaySchedule({
+      profile,
+      habitTarget,
+      weather: state.weather,
+      nearbyPlaces: state.nearbyPlaces,
+      wikiTopics: state.wikiTopics,
+      liveShows: state.liveShows,
+      seedOffset: state.metrics.cleanDays,
+    });
+
+    const actionableCount = initialSchedule.filter((b) => b.points > 0).length;
+    const nextState: AppState = {
+      ...state,
+      onboarded: true,
+      profile,
+      habitTarget,
+      rewards,
+      schedule: initialSchedule,
+      metrics: {
+        ...state.metrics,
+        totalTasksAssigned: Math.max(state.metrics.totalTasksAssigned, actionableCount),
+      },
+      lastTaskDate: getTodayKey(),
+    };
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      localStorage.setItem(PENDING_ONBOARDING_UPLOAD_KEY, '1');
+    } catch {
+      // localStorage doluysa sessizce devam et
+    }
+
+    setState(nextState);
+    void handleGoogleSignIn();
   };
 
   const handleToggleBlock = (blockId: string) => {
@@ -745,6 +804,8 @@ export function App() {
           onComplete={handleCompleteOnboarding}
           onGoogleSignIn={() => void handleGoogleSignIn()}
           isCloudConfigured={isSupabaseConfigured}
+          isSignedIn={Boolean(authUser)}
+          onCompleteWithGoogle={handleCompleteOnboardingWithGoogle}
           authBusy={authBusy}
         />
       ) : (

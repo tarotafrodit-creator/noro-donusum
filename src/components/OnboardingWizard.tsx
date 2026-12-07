@@ -49,6 +49,12 @@ interface OnboardingWizardProps {
   ) => void;
   onGoogleSignIn?: () => void;
   isCloudConfigured?: boolean;
+  isSignedIn?: boolean;
+  onCompleteWithGoogle?: (
+    profile: UserProfile,
+    habit: HabitTarget,
+    rewards: RewardItem[]
+  ) => void;
   authBusy?: boolean;
 }
 
@@ -129,6 +135,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   onComplete,
   onGoogleSignIn,
   isCloudConfigured = false,
+  isSignedIn = false,
+  onCompleteWithGoogle,
   authBusy = false,
 }) => {
   const [step, setStep] = useState(0);
@@ -412,7 +420,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             <ArrowRight size={18} />
           </button>
 
-          {onGoogleSignIn && isCloudConfigured && (
+          {onGoogleSignIn && isCloudConfigured && !isSignedIn && (
             <button
               type="button"
               className="btn btn-secondary"
@@ -443,22 +451,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               </span>
             </button>
           )}
-
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => onComplete(profile, habit, rewards)}
-            style={{ width: '100%', fontSize: '0.86rem' }}
-          >
-            <Sparkles size={15} />
-            Varsayılanlarla Hızlı Başla
-          </button>
         </div>
       </div>
     );
   }
 
-  const progress = (step / 5) * 100;
+  const totalSteps = !isSignedIn && isCloudConfigured ? 6 : 5;
+  const progress = (step / totalSteps) * 100;
 
   return (
     <div
@@ -477,7 +476,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             marginBottom: 8,
           }}
         >
-          <span className="badge badge-accent">Adım {step} / 5</span>
+          <span className="badge badge-accent">Adım {step} / {totalSteps}</span>
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
             Kişisel Gün Mimarisi
           </span>
@@ -1136,6 +1135,113 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </div>
         )}
 
+        {step === 6 && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              gap: 16,
+              padding: '10px 4px',
+            }}
+          >
+            <div
+              style={{
+                width: 64,
+                height: 64,
+                borderRadius: 20,
+                backgroundColor: 'var(--accent-primary-soft)',
+                color: 'var(--accent-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <ShieldCheck size={32} />
+            </div>
+
+            <div>
+              <h2 style={{ fontSize: '1.36rem', marginBottom: 6 }}>
+                Planın Hazır! Hesabını Oluştur
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', maxWidth: 420 }}>
+                Verdiğin cevaplar kaybolmasın ve telefon/bilgisayar değiştiğinde bile planın,
+                ödüllerin ve ilerlemen seninle kalsın diye Google hesabınla kaydet.
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+              <span className="badge badge-stone">
+                <MapPin size={13} color="var(--accent-primary)" />
+                {profile.location.cityLabel}
+              </span>
+              <span className="badge badge-stone">
+                <Clock size={13} color="var(--emerald)" />
+                Net Boş Zaman: {freeHours} sa {freeMins} dk
+              </span>
+              <span className="badge badge-stone">
+                <Gift size={13} color="var(--amber)" />
+                {rewards.length} ödül
+              </span>
+            </div>
+
+            <div
+              style={{
+                width: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                marginTop: 6,
+              }}
+            >
+              <button
+                type="button"
+                className="btn btn-dark"
+                onClick={() =>
+                  onCompleteWithGoogle
+                    ? onCompleteWithGoogle(profile, habit, rewards)
+                    : onComplete(profile, habit, rewards)
+                }
+                disabled={authBusy}
+                style={{ width: '100%', padding: '15px 20px', fontSize: '0.98rem' }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-2H12Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M3.6 7.5 6.8 9.8C7.7 7.6 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.4 5Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M12 21.5c2.5 0 4.6-.8 6.1-2.3l-2.8-2.3c-.8.5-1.8.9-3.3.9-3.9 0-5.2-2.6-5.5-3.9l-3.2 2.5c1.5 3 4.6 5.1 8.7 5.1Z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M21.1 12.2c0-.6-.1-1.1-.2-2H12v3.9h5.5c-.3 1.2-1 2.2-2.2 2.9l2.8 2.3c1.7-1.6 3-3.9 3-7.1Z"
+                  />
+                </svg>
+                <span>
+                  {authBusy ? 'Google’a yönlendiriliyor...' : 'Google ile Kaydet & Başla'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => onComplete(profile, habit, rewards)}
+                disabled={authBusy}
+                style={{ width: '100%', fontSize: '0.84rem' }}
+              >
+                Şimdilik Misafir Olarak Devam Et
+              </button>
+            </div>
+          </div>
+        )}
+
         <div
           style={{
             display: 'flex',
@@ -1156,12 +1262,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             Geri
           </button>
 
-          {step < 5 ? (
+          {step < totalSteps ? (
             <button type="button" className="btn btn-dark" onClick={() => setStep(step + 1)}>
               Devam Et
               <ArrowRight size={16} />
             </button>
-          ) : (
+          ) : step === 5 && totalSteps === 5 ? (
             <button
               type="button"
               className="btn btn-dark"
@@ -1170,7 +1276,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               <Check size={16} />
               Planımı Oluştur
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </div>
