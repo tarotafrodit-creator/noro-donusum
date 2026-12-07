@@ -47,6 +47,9 @@ interface OnboardingWizardProps {
     habit: HabitTarget,
     rewards: RewardItem[]
   ) => void;
+  onGoogleSignIn?: () => void;
+  isCloudConfigured?: boolean;
+  authBusy?: boolean;
 }
 
 const WORK_OPTIONS: { value: WorkStatus; label: string }[] = [
@@ -124,6 +127,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   initialHabit,
   initialRewards,
   onComplete,
+  onGoogleSignIn,
+  isCloudConfigured = false,
+  authBusy = false,
 }) => {
   const [step, setStep] = useState(0);
   const [profile, setProfile] = useState<UserProfile>(initialProfile);
@@ -405,6 +411,38 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             Hemen Başla
             <ArrowRight size={18} />
           </button>
+
+          {onGoogleSignIn && isCloudConfigured && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onGoogleSignIn}
+              disabled={authBusy}
+              style={{ width: '100%', padding: '13px 18px' }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#EA4335"
+                  d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-2H12Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M3.6 7.5 6.8 9.8C7.7 7.6 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.4 5Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M12 21.5c2.5 0 4.6-.8 6.1-2.3l-2.8-2.3c-.8.5-1.8.9-3.3.9-3.9 0-5.2-2.6-5.5-3.9l-3.2 2.5c1.5 3 4.6 5.1 8.7 5.1Z"
+                />
+                <path
+                  fill="#4285F4"
+                  d="M21.1 12.2c0-.6-.1-1.1-.2-2H12v3.9h5.5c-.3 1.2-1 2.2-2.2 2.9l2.8 2.3c1.7-1.6 3-3.9 3-7.1Z"
+                />
+              </svg>
+              <span>
+                {authBusy ? 'Google’a yönlendiriliyor...' : 'Google ile Giriş Yap (Mevcut Hesabını Getir)'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
