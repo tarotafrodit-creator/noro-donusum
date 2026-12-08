@@ -5,6 +5,7 @@ const VAPID_PUBLIC_KEY =
 
 export interface PushSettings {
   enabled: boolean;
+  taskRemindersEnabled: boolean;
   intervalHours: number;
 }
 
@@ -27,6 +28,17 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
     outputArray[i] = rawData.charCodeAt(i);
   }
   return outputArray;
+}
+
+export async function getExistingPushSubscription(): Promise<PushSubscriptionJSON | null> {
+  if (!isPushSupported()) return null;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const sub = await registration.pushManager.getSubscription();
+    return sub ? sub.toJSON() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function subscribeToPush(): Promise<{
@@ -62,16 +74,25 @@ export async function subscribeToPush(): Promise<{
 }
 
 export async function loadPushSettings(userId: string): Promise<PushSettings> {
-  if (!supabase) return { enabled: false, intervalHours: 6 };
+  if (!supabase) {
+    return { enabled: false, taskRemindersEnabled: false, intervalHours: 6 };
+  }
   const { data } = await supabase
     .from('push_subscriptions')
-    .select('enabled, interval_hours')
+    .select('enabled, task_reminders_enabled, interval_hours')
     .eq('user_id', userId)
-    .maybeSingle<{ enabled: boolean; interval_hours: number }>();
+    .maybeSingle<{
+      enabled: boolean;
+      task_reminders_enabled?: boolean | null;
+      interval_hours: number;
+    }>();
 
-  if (!data) return { enabled: false, intervalHours: 6 };
+  if (!data) {
+    return { enabled: false, taskRemindersEnabled: false, intervalHours: 6 };
+  }
   return {
     enabled: Boolean(data.enabled),
+    taskRemindersEnabled: Boolean(data.task_reminders_enabled),
     intervalHours: data.interval_hours || 6,
   };
 }
@@ -84,12 +105,16 @@ export async function savePushSettings(
 ): Promise<{ error?: string }> {
   if (!supabase) return { error: 'Supabase yapılandırılmamış.' };
 
+  const existingSub = subscription ?? (await getExistingPushSubscription());
+
   const { error } = await supabase.from('push_subscriptions').upsert(
     {
       user_id: userId,
-      subscription: subscription ?? {},
+      subscription: existingSub ?? {},
       interval_hours: settings.intervalHours,
       enabled: settings.enabled,
+      task_reminders_enabled: settings.taskRemindersEnabled,
+      timezone_offset_min: new Date().getTimezoneOffset(),
       journey_started_at: journeyStartedAt ?? null,
     },
     { onConflict: 'user_id' }
@@ -115,6 +140,28 @@ export async function sendTestPush(
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     return { error: data.error || 'Test bildirimi gönderilemedi.' };
+  }
+  return {};
+}
+
+export async function sendTaskPush(
+  subscription: PushSubscriptionJSON,
+  taskTitle: string,
+  startTime: string
+): Promise<{ error?: string }> {
+  const res = await fetch('/api/push', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'task',
+      subscription,
+      taskTitle,
+      startTime,
+    }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return { error: data.error || 'Görev bildirimi gönderilemedi.' };
   }
   return {};
 }

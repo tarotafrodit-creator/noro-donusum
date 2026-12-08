@@ -659,10 +659,9 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     const badWeather = weather?.isRainyOrBad ?? false;
     const isNight = bucket === 'night';
 
-    // Bilinçli Telefon / Sosyal Medya Limiti (sadece kullanıcı > 0 saat seçtiyse)
+    // Bilinçli Telefon / Sosyal Medya Limiti (sadece en az 15 dk kalan bütçe varsa)
     if (
-      socialMediaBudgetMin > 0 &&
-      assignedSocialMin < socialMediaBudgetMin &&
+      socialMediaBudgetMin - assignedSocialMin >= 15 &&
       (bucket === 'midday' || bucket === 'evening') &&
       (idx % 3 === 0 || idx >= slots.length - 3)
     ) {

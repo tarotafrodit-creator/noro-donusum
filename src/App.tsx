@@ -44,6 +44,7 @@ import {
   signUpWithEmail,
   supabase,
 } from './services/supabaseClient';
+import { loadPushSettings } from './services/pushService';
 import { Header } from './components/Header';
 import { BottomNav, type AppTab } from './components/BottomNav';
 import { AuthGate } from './components/AuthGate';
@@ -116,6 +117,7 @@ export function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [taskRemindersEnabled, setTaskRemindersEnabled] = useState(false);
   const cloudReadyRef = useRef(false);
   const syncedUserIdRef = useRef<string | null>(null);
   const stateRef = useRef(state);
@@ -815,6 +817,75 @@ export function App() {
     };
   }, [state.onboarded, state.lastTaskDate, cloudLoading, refreshLiveSources, showToast]);
 
+  // Kullanıcı giriş yaptığında bildirim tercihini yükle
+  useEffect(() => {
+    if (!authUser) {
+      setTaskRemindersEnabled(false);
+      return;
+    }
+    void loadPushSettings(authUser.id).then((s) => {
+      setTaskRemindersEnabled(s.taskRemindersEnabled);
+    });
+  }, [authUser]);
+
+  // Uygulama açıkken saati gelen görevler için anında yerel bildirim gönder
+  useEffect(() => {
+    if (!authUser || !state.onboarded || !taskRemindersEnabled) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+
+    const checkDueTasks = async () => {
+      if (Notification.permission !== 'granted') return;
+      const todayKey = getTodayKey();
+      const storageKey = `noro_notified_tasks_${todayKey}`;
+      let notified: string[] = [];
+      try {
+        notified = JSON.parse(localStorage.getItem(storageKey) || '[]') as string[];
+      } catch {
+        notified = [];
+      }
+
+      const now = new Date();
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+
+      const due = stateRef.current.schedule.filter((b) => {
+        if (b.completed || b.kind === 'fixed') return false;
+        if (notified.includes(b.id)) return false;
+        const startMin = timeToMinutes(b.startTime);
+        return nowMin >= startMin && nowMin <= startMin + 2;
+      });
+
+      if (due.length === 0) return;
+      const registration = await navigator.serviceWorker?.ready.catch(() => undefined);
+      if (!registration) return;
+
+      for (const task of due) {
+        try {
+          await registration.showNotification(`⏰ ${task.startTime} • Sıradaki Görevin`, {
+            body: task.title,
+            icon: '/app-icon.png',
+            badge: '/app-icon.png',
+            data: { url: '/' },
+          });
+          notified.push(task.id);
+        } catch {
+          // ignore
+        }
+      }
+
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(notified));
+      } catch {
+        // ignore
+      }
+    };
+
+    void checkDueTasks();
+    const id = window.setInterval(() => {
+      void checkDueTasks();
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [authUser, state.onboarded, taskRemindersEnabled]);
+
   const handleRedeemReward = (rewardId: string) => {
     setState((prev) => ({
       ...prev,
@@ -1067,6 +1138,12 @@ export function App() {
                   <NotificationSettingsCard
                     userId={authUser.id}
                     journeyStartedAt={state.metrics.journeyStartedAt}
+                    sampleTask={
+                      state.schedule.find((b) => b.kind !== 'fixed' && !b.completed) ??
+                      state.schedule[0] ??
+                      null
+                    }
+                    onSettingsChanged={setTaskRemindersEnabled}
                   />
                 )}
 

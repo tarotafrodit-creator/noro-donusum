@@ -106,3 +106,8 @@ drop policy if exists "Kullanıcı kendi bildirim ayarını silebilir" on public
 create policy "Kullanıcı kendi bildirim ayarını silebilir"
   on public.push_subscriptions for delete to authenticated
   using (auth.uid() = user_id);
+
+alter table public.push_subscriptions
+  add column if not exists task_reminders_enabled boolean not null default true,
+  add column if not exists timezone_offset_min integer not null default -180,
+  add column if not exists notified_task_keys jsonb not null default '[]'::jsonb;
