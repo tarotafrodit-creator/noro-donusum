@@ -5,12 +5,15 @@ import {
   Check,
   Clock,
   Compass,
+  Flame,
   Gift,
   MapPin,
+  Play,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
+import { DEFAULT_TIME_BUDGET } from '../engine/personalization';
 import {
   computeFreeWindows,
   getDefaultFixedBlocks,
@@ -20,6 +23,7 @@ import {
   reverseGeocode,
   searchLocation,
 } from '../services/liveDiscovery';
+import { TimeBudgetChart } from './TimeBudgetChart';
 import type {
   EnergyProfile,
   FixedBlock,
@@ -42,7 +46,8 @@ interface OnboardingWizardProps {
   onComplete: (
     profile: UserProfile,
     habit: HabitTarget,
-    rewards: RewardItem[]
+    rewards: RewardItem[],
+    startJourneyNow?: boolean
   ) => void;
 }
 
@@ -228,7 +233,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     setNewRewardTitle('');
   };
 
-  const progress = (step / 5) * 100;
+  const progress = (step / 6) * 100;
 
   return (
     <div
@@ -247,7 +252,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             marginBottom: 8,
           }}
         >
-          <span className="badge badge-accent">Adım {step} / 5</span>
+          <span className="badge badge-accent">Adım {step} / 6</span>
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
             Kişisel Gün Mimarisi
           </span>
@@ -717,12 +722,23 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
               <h2 style={{ fontSize: '1.3rem', marginBottom: 4 }}>
-                4. Öz-Bakım, İlgi Alanları & Enerji
+                4. Günlük Zaman Dağılımın & Öz-Bakım
               </h2>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-                Yemek saatleri, uyku hazırlığı ve seni besleyen alanları ekleyelim.
+                Her aktiviteye günde kaç saat ayırmak istediğini seç; planın tam buna göre kurulacak.
               </p>
             </div>
+
+            <TimeBudgetChart
+              value={profile.timeBudget ?? DEFAULT_TIME_BUDGET}
+              totalFreeMinutes={freeSummary.totalFreeMinutes}
+              onChange={(nextBudget) =>
+                setProfile((prev) => ({
+                  ...prev,
+                  timeBudget: nextBudget,
+                }))
+              }
+            />
 
             <button
               type="button"
@@ -906,6 +922,92 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </div>
         )}
 
+        {step === 6 && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              gap: 16,
+              padding: '8px 4px',
+            }}
+          >
+            <div
+              style={{
+                width: 82,
+                height: 82,
+                borderRadius: 24,
+                backgroundColor: 'var(--accent-primary-soft)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                position: 'relative',
+              }}
+            >
+              <img
+                src="/app-icon.png"
+                alt="Nöro-Dönüşüm"
+                style={{
+                  width: 66,
+                  height: 66,
+                  borderRadius: 18,
+                  objectFit: 'cover',
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              />
+            </div>
+
+            <div>
+              <span className="badge badge-accent" style={{ marginBottom: 8 }}>
+                <Flame size={13} /> Hazırsın!
+              </span>
+              <h2 style={{ fontSize: '1.42rem', marginBottom: 6 }}>
+                Nöro-Dönüşümünü Başlat
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', maxWidth: 430 }}>
+                Aşağıdaki butona bastığın an nöro-dönüşüm sayacın sıfırdan başlayacak ve beynini yeniden yapılandırdığın her gün canlı olarak kaydedilecek.
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+              <span className="badge badge-stone">
+                <MapPin size={13} color="var(--accent-primary)" />
+                {profile.location.cityLabel}
+              </span>
+              <span className="badge badge-stone">
+                <Clock size={13} color="var(--emerald)" />
+                Odak: {(profile.timeBudget ?? DEFAULT_TIME_BUDGET).focusStudyHours} sa
+              </span>
+              <span className="badge badge-stone">
+                Dizi/Film: {(profile.timeBudget ?? DEFAULT_TIME_BUDGET).mediaHours} sa
+              </span>
+              <span className="badge badge-stone">
+                Sosyal Medya: {(profile.timeBudget ?? DEFAULT_TIME_BUDGET).socialMediaHours} sa
+              </span>
+              <span className="badge badge-stone">
+                <Gift size={13} color="var(--amber)" />
+                {rewards.length} ödül
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-dark"
+              onClick={() => onComplete(profile, habit, rewards, true)}
+              style={{
+                width: '100%',
+                padding: '15px 20px',
+                fontSize: '1rem',
+                marginTop: 6,
+              }}
+            >
+              <Play size={18} fill="currentColor" />
+              Nöro-Dönüşüm Sayacını Başlat
+            </button>
+          </div>
+        )}
+
         <div
           style={{
             display: 'flex',
@@ -928,19 +1030,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             </button>
           )}
 
-          {step < 5 ? (
+          {step < 6 && (
             <button type="button" className="btn btn-dark" onClick={() => setStep(step + 1)}>
               Devam Et
               <ArrowRight size={16} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-dark"
-              onClick={() => onComplete(profile, habit, rewards)}
-            >
-              <Check size={16} />
-              Planımı Oluştur
             </button>
           )}
         </div>

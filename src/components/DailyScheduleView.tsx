@@ -22,6 +22,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { computeFreeWindows, toWakeRelativeMinutes } from '../engine/scheduleBuilder';
+import { NeuroCounterCard } from './NeuroCounterCard';
 import { SegmentedArcGauge } from './SegmentedArcGauge';
 import type {
   ActivityDomain,
@@ -38,6 +39,10 @@ interface DailyScheduleViewProps {
   weather: WeatherSnapshot | null;
   nearbyPlaces: NearbyPlace[];
   loadingLive: boolean;
+  journeyStartedAt?: string | null;
+  cleanDays: number;
+  currentPhase: 1 | 2 | 3 | 4;
+  onStartJourney: () => void;
   onToggleBlock: (blockId: string) => void;
   onSwapBlock: (blockId: string) => void;
   onRegenerateAll: () => void;
@@ -110,6 +115,10 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
   weather,
   nearbyPlaces,
   loadingLive,
+  journeyStartedAt,
+  cleanDays,
+  currentPhase,
+  onStartJourney,
   onToggleBlock,
   onSwapBlock,
   onRegenerateAll,
@@ -189,6 +198,14 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Canlı Nöro-Dönüşüm Sayacı */}
+      <NeuroCounterCard
+        journeyStartedAt={journeyStartedAt}
+        cleanDays={cleanDays}
+        currentPhase={currentPhase}
+        onStartJourney={onStartJourney}
+      />
+
       {/* Üst Yarım Daire Gauge ve Hızlı Bilgi Şeridi */}
       <section className="card" style={{ padding: '14px 16px 18px' }}>
         <SegmentedArcGauge

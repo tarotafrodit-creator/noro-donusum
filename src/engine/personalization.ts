@@ -3,6 +3,7 @@ import { buildFullDaySchedule, getDefaultFixedBlocks } from './scheduleBuilder';
 import type {
   AppState,
   DailyTask,
+  DailyTimeBudget,
   HabitTarget,
   InterestArea,
   NeuroMetrics,
@@ -10,6 +11,13 @@ import type {
   RewardItem,
   UserProfile,
 } from '../types';
+
+export const DEFAULT_TIME_BUDGET: DailyTimeBudget = {
+  mediaHours: 1,
+  socialMediaHours: 0.5,
+  focusStudyHours: 1.5,
+  outdoorSportHours: 1,
+};
 
 export const RECOVERY_PHASES: RecoveryPhaseInfo[] = [
   {
@@ -322,6 +330,7 @@ export function createInitialAppState(): AppState {
     fixedBlocks: getDefaultFixedBlocks('full_time'),
     location: POPULAR_TR_LOCATIONS[0],
     includeMealsAndBasics: true,
+    timeBudget: { ...DEFAULT_TIME_BUDGET },
   };
 
   const defaultHabit: HabitTarget = {
@@ -373,6 +382,7 @@ export function createInitialAppState(): AppState {
 
   const metrics: NeuroMetrics = {
     startDate: getTodayKey(),
+    journeyStartedAt: null,
     cleanDays: 1,
     totalCompletedTasks: 0,
     totalTasksAssigned: actionBlocks.length,

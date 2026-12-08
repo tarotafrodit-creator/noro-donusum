@@ -153,6 +153,13 @@ export interface LiveShow {
   url: string;
 }
 
+export interface DailyTimeBudget {
+  mediaHours: number;        // Dizi / Film / Belgesel
+  socialMediaHours: number;  // Bilinçli Telefon / Sosyal Medya
+  focusStudyHours: number;   // Bir konu üzerinde çalışma / odak
+  outdoorSportHours: number; // Yürüyüş / Spor / Dış mekan
+}
+
 export interface UserProfile {
   workStatus: WorkStatus;
   wakeTime: string;
@@ -164,6 +171,7 @@ export interface UserProfile {
   fixedBlocks: FixedBlock[];
   location: LocationProfile;
   includeMealsAndBasics: boolean;
+  timeBudget?: DailyTimeBudget;
 }
 
 export interface HabitTarget {
@@ -203,6 +211,7 @@ export interface CravingLog {
 
 export interface NeuroMetrics {
   startDate: string;
+  journeyStartedAt?: string | null;
   cleanDays: number;
   totalCompletedTasks: number;
   totalTasksAssigned: number;

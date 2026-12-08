@@ -15,6 +15,7 @@ import type {
 } from './types';
 import {
   createInitialAppState,
+  DEFAULT_TIME_BUDGET,
   getPhaseForDay,
   getTodayKey,
 } from './engine/personalization';
@@ -84,6 +85,10 @@ function loadState(): AppState {
           ...base.profile.location,
           ...(parsed.profile?.location ?? {}),
           searchRadiusKm: parsed.profile?.location?.searchRadiusKm ?? 15,
+        },
+        timeBudget: {
+          ...DEFAULT_TIME_BUDGET,
+          ...(parsed.profile?.timeBudget ?? {}),
         },
       },
     };
@@ -231,6 +236,10 @@ export function App() {
             ...stateRef.current.profile.location,
             ...(cloud.state.profile?.location ?? {}),
             searchRadiusKm: cloud.state.profile?.location?.searchRadiusKm ?? 15,
+          },
+          timeBudget: {
+            ...DEFAULT_TIME_BUDGET,
+            ...(cloud.state.profile?.timeBudget ?? {}),
           },
         };
         const mergedHabit: HabitTarget = {
@@ -381,7 +390,8 @@ export function App() {
   const handleCompleteOnboarding = (
     profile: UserProfile,
     habitTarget: HabitTarget,
-    rewards: RewardItem[]
+    rewards: RewardItem[],
+    startJourneyNow = false
   ) => {
     const initialSchedule = buildFullDaySchedule({
       profile,
@@ -394,6 +404,10 @@ export function App() {
     });
 
     const actionableCount = initialSchedule.filter((b) => b.points > 0).length;
+    const journeyStartedAt = startJourneyNow
+      ? state.metrics.journeyStartedAt ?? new Date().toISOString()
+      : state.metrics.journeyStartedAt;
+
     const nextState: AppState = {
       ...state,
       onboarded: true,
@@ -403,6 +417,8 @@ export function App() {
       schedule: initialSchedule,
       metrics: {
         ...state.metrics,
+        startDate: startJourneyNow ? getTodayKey() : state.metrics.startDate,
+        journeyStartedAt,
         totalTasksAssigned: Math.max(state.metrics.totalTasksAssigned, actionableCount),
       },
       lastTaskDate: getTodayKey(),
@@ -421,8 +437,41 @@ export function App() {
       });
     }
 
-    showToast('Boş zamanların hesaplandı ve tam gün planın kuruldu! Çevre mekanları çekiliyor...');
+    showToast(
+      startJourneyNow
+        ? 'Nöro-Dönüşüm sayacın başlatıldı! Planın senin için kuruldu.'
+        : 'Tam gün planın güncellendi! Çevre mekanları çekiliyor...'
+    );
     void refreshLiveSources(profile, habitTarget, true, false);
+  };
+
+  const handleStartJourney = () => {
+    const nowIso = new Date().toISOString();
+    setState((prev) => {
+      const nextState: AppState = {
+        ...prev,
+        metrics: {
+          ...prev.metrics,
+          startDate: getTodayKey(),
+          journeyStartedAt: nowIso,
+          cleanDays: 1,
+          currentPhase: 1,
+        },
+      };
+      if (authUser) {
+        setSyncStatus('saving');
+        void saveUserCloudState(authUser, nextState).then((res) => {
+          if (res.error) {
+            setSyncStatus('error');
+          } else {
+            setLastSyncedAt(res.updatedAt ?? new Date().toISOString());
+            setSyncStatus('saved');
+          }
+        });
+      }
+      return nextState;
+    });
+    showToast('Nöro-Dönüşümün bugün başladı! 1. Gün sayacın aktif.');
   };
 
   const handleToggleBlock = (blockId: string) => {
@@ -769,6 +818,17 @@ export function App() {
     neuro: 'Gelişim & Ödüller',
   };
 
+  const elapsedDaysFromStart = state.metrics.journeyStartedAt
+    ? Math.max(
+        1,
+        Math.floor(
+          (Date.now() - new Date(state.metrics.journeyStartedAt).getTime()) / 86400000
+        ) + 1
+      )
+    : state.metrics.cleanDays;
+  const effectiveCleanDays = Math.max(state.metrics.cleanDays, elapsedDaysFromStart);
+  const effectivePhase = getPhaseForDay(effectiveCleanDays);
+
   const showShellHeader = Boolean(authUser && !cloudLoading);
 
   return (
@@ -779,8 +839,8 @@ export function App() {
           onToggleTheme={toggleTheme}
           onOpenCrisis={() => setCrisisOpen(true)}
           onResetOnboarding={() => setState((prev) => ({ ...prev, onboarded: false }))}
-          currentPhase={state.metrics.currentPhase}
-          cleanDays={state.metrics.cleanDays}
+          currentPhase={effectivePhase}
+          cleanDays={effectiveCleanDays}
           showActions={state.onboarded}
           screenTitle={state.onboarded ? tabTitles[activeTab] : 'Nöro-Dönüşüm'}
         />
@@ -865,6 +925,10 @@ export function App() {
                   weather={state.weather}
                   nearbyPlaces={state.nearbyPlaces}
                   loadingLive={loadingLive}
+                  journeyStartedAt={state.metrics.journeyStartedAt}
+                  cleanDays={effectiveCleanDays}
+                  currentPhase={effectivePhase}
+                  onStartJourney={handleStartJourney}
                   onToggleBlock={handleToggleBlock}
                   onSwapBlock={handleSwapBlock}
                   onRegenerateAll={handleRegenerateAll}
@@ -916,7 +980,11 @@ export function App() {
                 />
 
                 <NeuroDashboard
-                  metrics={state.metrics}
+                  metrics={{
+                    ...state.metrics,
+                    cleanDays: effectiveCleanDays,
+                    currentPhase: effectivePhase,
+                  }}
                   cravingLogs={state.cravingLogs}
                   todayCompletionPct={dailyCompletionPct}
                   onRecordLapse={handleRecordLapse}

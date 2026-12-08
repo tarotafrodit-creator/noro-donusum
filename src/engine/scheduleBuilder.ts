@@ -546,20 +546,64 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     }
   }
 
-  // 3. Kalan TÜM boş zaman pencerelerini 0 boşluk kalacak şekilde planla
+  // 3. Kalan TÜM boş zaman pencerelerini 0 boşluk kalacak şekilde ve günlük zaman bütçelerine göre planla
   const slots = splitFreeSlots(remainingWindows);
   const usedTitles = new Set<string>();
   let wikiCursor = 0;
   let showCursor = 0;
+
+  const budget = profile.timeBudget ?? {
+    mediaHours: 1,
+    socialMediaHours: 0.5,
+    focusStudyHours: 1.5,
+    outdoorSportHours: 1,
+  };
+  const mediaBudgetMin = Math.round((budget.mediaHours ?? 1) * 60);
+  const socialMediaBudgetMin = Math.round((budget.socialMediaHours ?? 0.5) * 60);
+  const focusStudyBudgetMin = Math.round((budget.focusStudyHours ?? 1.5) * 60);
+  const outdoorBudgetMin = Math.round((budget.outdoorSportHours ?? 1) * 60);
+
+  let assignedMediaMin = 0;
+  let assignedSocialMin = 0;
+  let assignedFocusMin = 0;
+  let assignedOutdoorMin = outdoorCountToday * 45;
 
   slots.forEach((slot, idx) => {
     const bucket = getTimeBucket(slot.start);
     const badWeather = weather?.isRainyOrBad ?? false;
     const isNight = bucket === 'night';
 
-    // Dış mekan & kafe/restoran kısıtları: günde en fazla 2 dışarı çıkış, en az 2.5 saat ara, saat 20:00 öncesi
+    // Bilinçli Telefon / Sosyal Medya Limiti (sadece kullanıcı > 0 saat seçtiyse)
+    if (
+      socialMediaBudgetMin > 0 &&
+      assignedSocialMin < socialMediaBudgetMin &&
+      (bucket === 'midday' || bucket === 'evening') &&
+      (idx % 3 === 0 || idx >= slots.length - 3)
+    ) {
+      const sliceMin = Math.min(slot.duration, socialMediaBudgetMin - assignedSocialMin);
+      assignedSocialMin += sliceMin;
+      blocks.push({
+        id: `plan-${slot.start}-social-${idx}`,
+        startTime: minutesToTime(slot.start),
+        endTime: minutesToTime(slot.end),
+        durationMinutes: slot.duration,
+        kind: 'planned',
+        domain: 'media',
+        title: `Bilinçli Telefon & Sosyal Medya Molası (${sliceMin} dk Limit)`,
+        description: `Günlük telefon hedefine uygun kontrollü mola. Zamanlayıcı kur; ${sliceMin} dakika dolduğunda ekranı bırakıp bir sonraki aktiviteye geç.`,
+        meta: `Planlı Ekran Bütçesi • ${sliceMin} dk`,
+        points: 2,
+        completed: false,
+        sourceTag: 'Ekran Limiti',
+      });
+      return;
+    }
+
+    // Dış mekan & kafe/restoran kısıtları: bütçe > 0 olmalı, günde en fazla 2 dışarı çıkış, en az 2.5 saat ara, saat 20:00 öncesi
     const radiusKm = profile.location.searchRadiusKm || 15;
     const canGoOutNow =
+      outdoorBudgetMin > 0 &&
+      assignedOutdoorMin < outdoorBudgetMin &&
       outdoorCountToday < 2 &&
       slot.start < 20 * 60 &&
       slot.start - lastOutdoorEnd >= 150;
@@ -612,6 +656,7 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       const chosen = pickFromArray(placePool, idx + seedOffset);
       usedPlaceIds.add(chosen.id);
       outdoorCountToday += 1;
+      assignedOutdoorMin += slot.duration;
       lastOutdoorEnd = slot.end;
       if (chosen.category === 'Kafe & Mola') cafeCountToday += 1;
       if (chosen.category === 'Restoran & Yemek') {
@@ -620,6 +665,42 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       }
       blocks.push(makePlaceBlock(slot, chosen, idx));
       return;
+    }
+
+    // Dizi / Film Bütçesi (kullanıcı > 0 saat seçtiyse akşam/gece uygun bloğa yerleştir)
+    const canAddMediaToday = mediaBudgetMin > 0 && assignedMediaMin < mediaBudgetMin;
+    if (
+      canAddMediaToday &&
+      (bucket === 'evening' || bucket === 'night') &&
+      slot.duration >= 32 &&
+      slot.duration <= 65 &&
+      liveShows.length > 0 &&
+      showCursor < liveShows.length &&
+      (idx % 3 === 2 || mediaBudgetMin >= 90)
+    ) {
+      const show = liveShows[showCursor++];
+      usedTitles.add(show.title);
+      assignedMediaMin += slot.duration;
+      blocks.push(makeLiveShowBlock(slot, show, idx));
+      return;
+    }
+
+    // Odak / Bir Konu Üzerinde Çalışma Bütçesi (kullanıcı seçtiği saate göre gündüz/akşam önceliklendir)
+    const needMoreFocus = focusStudyBudgetMin > 0 && assignedFocusMin < focusStudyBudgetMin;
+    if (needMoreFocus && slot.duration >= 30 && bucket !== 'night' && idx % 2 === 0) {
+      const focusCatalog = ALL_CATALOG_ACTIVITIES.filter(
+        (act) =>
+          !usedTitles.has(act.title) &&
+          (act.domain === 'learn_read' || act.domain === 'creative') &&
+          slot.duration >= act.minMinutes - 5
+      );
+      if (focusCatalog.length > 0) {
+        const chosen = pickFromArray(focusCatalog, idx + seedOffset);
+        usedTitles.add(chosen.title);
+        assignedFocusMin += slot.duration;
+        blocks.push(makeCatalogBlock(slot, chosen, idx));
+        return;
+      }
     }
 
     // Kısa bloklarda (<= 30 dk) bazen canlı Wikipedia konusu öner
@@ -631,32 +712,19 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     ) {
       const topic = wikiTopics[wikiCursor++];
       usedTitles.add(topic.title);
+      if (needMoreFocus) assignedFocusMin += slot.duration;
       blocks.push(makeWikiBlock(slot, topic, idx));
       return;
     }
 
-    // Akşam/gece 35-65 dk bloklarda bazen TVMaze canlı dizi öner
-    if (
-      (bucket === 'evening' || bucket === 'night') &&
-      slot.duration >= 32 &&
-      slot.duration <= 65 &&
-      liveShows.length > 0 &&
-      showCursor < liveShows.length &&
-      idx % 5 === 3
-    ) {
-      const show = liveShows[showCursor++];
-      usedTitles.add(show.title);
-      blocks.push(makeLiveShowBlock(slot, show, idx));
-      return;
-    }
-
-    // Katalogdan süre, zaman dilimi, öğün boşluğu ve tekrarsızlık filtreli aktivite seç
+    // Katalogdan süre, zaman dilimi, öğün boşluğu ve medya bütçesi filtreli aktivite seç
     const kitchenAllowed =
       kitchenCountToday < 1 && minGapFromRanges(slot.start, slot.end, mealRanges) >= 120;
 
     const candidates = ALL_CATALOG_ACTIVITIES.filter((act) => {
       if (usedTitles.has(act.title)) return false;
       if (act.domain === 'kitchen' && !kitchenAllowed) return false;
+      if (act.domain === 'media' && !canAddMediaToday) return false;
       if (slot.duration < act.minMinutes - 5) return false;
       if (slot.duration > act.maxMinutes + 25 && act.maxMinutes < 45) return false;
       if (act.timePreference && !act.timePreference.includes(bucket)) return false;
@@ -667,13 +735,16 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       candidates.length > 0
         ? candidates
         : ALL_CATALOG_ACTIVITIES.filter(
-            (act) => !usedTitles.has(act.title) && (act.domain !== 'kitchen' || kitchenAllowed)
+            (act) =>
+              !usedTitles.has(act.title) &&
+              (act.domain !== 'kitchen' || kitchenAllowed) &&
+              (act.domain !== 'media' || canAddMediaToday)
           );
 
     const pool =
       fallbackCandidates.length > 0
         ? fallbackCandidates
-        : ALL_CATALOG_ACTIVITIES.filter((act) => act.domain !== 'kitchen');
+        : ALL_CATALOG_ACTIVITIES.filter((act) => act.domain !== 'kitchen' && act.domain !== 'media');
 
     // Çeşitliliği artırmak için bir önceki blokla aynı domain olmamasını tercih et
     const prevDomain = blocks[blocks.length - 1]?.domain;
@@ -683,6 +754,10 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     const chosen = pickFromArray(finalPool, idx * 7 + seedOffset + Math.floor(slot.start / 15));
     usedTitles.add(chosen.title);
     if (chosen.domain === 'kitchen') kitchenCountToday += 1;
+    if (chosen.domain === 'media') assignedMediaMin += slot.duration;
+    if (chosen.domain === 'learn_read' || chosen.domain === 'creative') {
+      assignedFocusMin += slot.duration;
+    }
     blocks.push(makeCatalogBlock(slot, chosen, idx));
   });
 
