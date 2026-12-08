@@ -58,6 +58,7 @@ import { RewardsPanel } from './components/RewardsPanel';
 import { NeuroDashboard } from './components/NeuroDashboard';
 import { CrisisModal } from './components/CrisisModal';
 import { AccountSyncCard } from './components/AccountSyncCard';
+import { NotificationSettingsCard } from './components/NotificationSettingsCard';
 
 const STORAGE_KEY = 'noro_donusum_state_v2';
 const WARM_UI_FLAG = 'noro_theme_v3_warm';
@@ -1061,6 +1062,13 @@ export function App() {
                   onSignOut={() => void handleSignOut()}
                   onManualSync={() => void handleManualSync()}
                 />
+
+                {authUser && (
+                  <NotificationSettingsCard
+                    userId={authUser.id}
+                    journeyStartedAt={state.metrics.journeyStartedAt}
+                  />
+                )}
 
                 <RewardsPanel
                   rewards={state.rewards}

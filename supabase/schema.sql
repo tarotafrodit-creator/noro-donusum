@@ -65,3 +65,44 @@ create policy "Kullanıcı kendi verisini silebilir"
   for delete
   to authenticated
   using (auth.uid() = user_id);
+
+
+-- Web Push Bildirim Abonelikleri
+create table if not exists public.push_subscriptions (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  subscription jsonb not null,
+  interval_hours integer not null default 6,
+  enabled boolean not null default true,
+  journey_started_at timestamptz,
+  last_notified_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists trg_push_subscriptions_updated_at on public.push_subscriptions;
+create trigger trg_push_subscriptions_updated_at
+before update on public.push_subscriptions
+for each row
+execute function public.set_updated_at();
+
+alter table public.push_subscriptions enable row level security;
+
+drop policy if exists "Kullanıcı kendi bildirim ayarını görebilir" on public.push_subscriptions;
+create policy "Kullanıcı kendi bildirim ayarını görebilir"
+  on public.push_subscriptions for select to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Kullanıcı kendi bildirim ayarını oluşturabilir" on public.push_subscriptions;
+create policy "Kullanıcı kendi bildirim ayarını oluşturabilir"
+  on public.push_subscriptions for insert to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Kullanıcı kendi bildirim ayarını güncelleyebilir" on public.push_subscriptions;
+create policy "Kullanıcı kendi bildirim ayarını güncelleyebilir"
+  on public.push_subscriptions for update to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Kullanıcı kendi bildirim ayarını silebilir" on public.push_subscriptions;
+create policy "Kullanıcı kendi bildirim ayarını silebilir"
+  on public.push_subscriptions for delete to authenticated
+  using (auth.uid() = user_id);
