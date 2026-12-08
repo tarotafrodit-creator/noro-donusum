@@ -1,5 +1,10 @@
 import { POPULAR_TR_LOCATIONS } from '../services/liveDiscovery';
-import { buildFullDaySchedule, getDefaultFixedBlocks } from './scheduleBuilder';
+import {
+  buildFullDaySchedule,
+  getDefaultFixedBlocks,
+  minutesToTime,
+  timeToMinutes,
+} from './scheduleBuilder';
 import type {
   AppState,
   DailyTask,
@@ -315,7 +320,51 @@ export function getCrisisMicroActions(
 }
 
 export function getTodayKey(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getDateSeed(dateKey: string, extraOffset = 0): number {
+  let hash = 2166136261;
+  for (let i = 0; i < dateKey.length; i += 1) {
+    hash ^= dateKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash + extraOffset * 977);
+}
+
+export function getCurrentStartTimeForProfile(
+  wakeTime: string,
+  sleepTime: string
+): string | null {
+  const now = new Date();
+  const rawNowMin = now.getHours() * 60 + now.getMinutes();
+  // En yakın 5 dakikanın katına yuvarla
+  const roundedNowMin = Math.ceil(rawNowMin / 5) * 5;
+
+  const wakeMin = timeToMinutes(wakeTime);
+  let sleepMin = timeToMinutes(sleepTime);
+  if (sleepMin <= wakeMin) sleepMin += 1440;
+
+  let nowRel = roundedNowMin % 1440;
+  if (nowRel < wakeMin && nowRel + 1440 <= sleepMin) {
+    nowRel += 1440;
+  }
+
+  // Sabah uyanma saatine çok yakınsa veya henüz uyanma saatinden önceyse tam gün başlat
+  if (nowRel <= wakeMin + 15) {
+    return null;
+  }
+
+  // Uyku saatine 30 dk veya daha az kaldıysa sadece gece kapanışı için son 30 dk'yı ayır
+  if (nowRel >= sleepMin - 30) {
+    return minutesToTime(Math.max(wakeMin, sleepMin - 30));
+  }
+
+  return minutesToTime(nowRel);
 }
 
 export function createInitialAppState(): AppState {
@@ -408,5 +457,6 @@ export function createInitialAppState(): AppState {
     cravingLogs: [],
     metrics,
     lastTaskDate: getTodayKey(),
+    scheduleStartTime: null,
   };
 }

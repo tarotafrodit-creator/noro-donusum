@@ -144,6 +144,19 @@ function pickFromArray<T>(arr: T[], seed: number): T {
   return arr[((seed % arr.length) + arr.length) % arr.length];
 }
 
+function seededShuffle<T>(items: T[], seed: number): T[] {
+  const arr = [...items];
+  let state = (seed ^ 0x9e3779b9) >>> 0;
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = state % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
 export interface ScheduleBuildParams {
   profile: UserProfile;
   habitTarget: HabitTarget;
@@ -152,6 +165,8 @@ export interface ScheduleBuildParams {
   wikiTopics: WikiTopic[];
   liveShows: LiveShow[];
   seedOffset?: number;
+  startFromTime?: string | null;
+  recentTitles?: string[];
 }
 
 function splitFreeSlots(windows: TimeWindow[]): TimeWindow[] {
@@ -352,15 +367,50 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     wikiTopics,
     liveShows,
     seedOffset = 0,
+    startFromTime = null,
+    recentTitles = [],
   } = params;
 
-  const { windows, normalizedFixed } = computeFreeWindows(
+  const recentSet = new Set(recentTitles.map((t) => t.toLowerCase()));
+
+  const {
+    windows,
+    totalFreeMinutes: fullDayFreeMin,
+    normalizedFixed: rawNormalizedFixed,
+  } = computeFreeWindows(
     profile.wakeTime,
     profile.sleepTime,
     profile.fixedBlocks
   );
 
   let remainingWindows = [...windows];
+  let normalizedFixed = [...rawNormalizedFixed];
+  let startFromMin: number | null = null;
+
+  if (startFromTime) {
+    startFromMin = toWakeRelativeMinutes(startFromTime, profile.wakeTime);
+    remainingWindows = remainingWindows
+      .filter((w) => w.end > startFromMin!)
+      .map((w) => {
+        const s = Math.max(w.start, startFromMin!);
+        return { start: s, end: w.end, duration: w.end - s };
+      })
+      .filter((w) => w.duration >= 15);
+
+    normalizedFixed = normalizedFixed
+      .filter((item) => item.end > startFromMin!)
+      .map((item) => ({
+        ...item,
+        start: Math.max(item.start, startFromMin!),
+      }));
+  }
+
+  const remainingFreeMin = remainingWindows.reduce((s, w) => s + w.duration, 0);
+  const shuffledCatalog = seededShuffle(ALL_CATALOG_ACTIVITIES, seedOffset + 17);
+  const shuffledWiki = seededShuffle(wikiTopics, seedOffset + 31);
+  const shuffledShows = seededShuffle(liveShows, seedOffset + 53);
+  const shuffledPlaces = seededShuffle(nearbyPlaces, seedOffset + 79);
+
   const blocks: ScheduleBlock[] = [];
   const mealRanges: { start: number; end: number }[] = [];
   const usedPlaceIds = new Set<string>();
@@ -393,9 +443,14 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
 
   // 2. Temel Öz-Bakım Blokları (Kahvaltı, Öğle, Akşam Yemeği, Uyku Hazırlığı)
   if (profile.includeMealsAndBasics && remainingWindows.length > 0) {
-    // Kahvaltı: ilk uygun pencerenin başında (25-30 dk)
+    // Kahvaltı: sadece erken saatlerde (13:30 öncesi ve ilk gün geç başlatılmamışsa)
     const firstWin = remainingWindows[0];
-    if (firstWin && firstWin.duration >= 20) {
+    if (
+      firstWin &&
+      firstWin.duration >= 20 &&
+      firstWin.start < 13 * 60 + 30 &&
+      (!startFromTime || firstWin.start <= 12 * 60 + 30)
+    ) {
       const dur = Math.min(30, firstWin.duration);
       const bStart = firstWin.start;
       const bEnd = bStart + dur;
@@ -558,10 +613,24 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     focusStudyHours: 1.5,
     outdoorSportHours: 1,
   };
-  const mediaBudgetMin = Math.round((budget.mediaHours ?? 1) * 60);
-  const socialMediaBudgetMin = Math.round((budget.socialMediaHours ?? 0.5) * 60);
-  const focusStudyBudgetMin = Math.round((budget.focusStudyHours ?? 1.5) * 60);
-  const outdoorBudgetMin = Math.round((budget.outdoorSportHours ?? 1) * 60);
+  const budgetScale =
+    startFromTime && fullDayFreeMin > 0
+      ? Math.min(1, remainingFreeMin / fullDayFreeMin)
+      : 1;
+  const scaleBudgetMin = (hours: number): number => {
+    const rawMin = Math.round(hours * 60);
+    if (rawMin <= 0) return 0;
+    const scaled = Math.round((rawMin * budgetScale) / 15) * 15;
+    if (startFromTime && remainingFreeMin >= 45) {
+      return Math.max(30, scaled);
+    }
+    return scaled;
+  };
+
+  const mediaBudgetMin = scaleBudgetMin(budget.mediaHours ?? 1);
+  const socialMediaBudgetMin = scaleBudgetMin(budget.socialMediaHours ?? 0.5);
+  const focusStudyBudgetMin = scaleBudgetMin(budget.focusStudyHours ?? 1.5);
+  const outdoorBudgetMin = scaleBudgetMin(budget.outdoorSportHours ?? 1);
 
   let assignedMediaMin = 0;
   let assignedSocialMin = 0;
@@ -609,7 +678,7 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       slot.start - lastOutdoorEnd >= 150;
 
     const eligiblePlaces = canGoOutNow
-      ? nearbyPlaces.filter((p) => {
+      ? shuffledPlaces.filter((p) => {
           if (usedPlaceIds.has(p.id)) return false;
           if (isNight) return false;
           if (badWeather && !p.isIndoor) return false;
@@ -652,7 +721,11 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       const nonFoodPlaces = eligiblePlaces.filter(
         (p) => p.category !== 'Kafe & Mola' && p.category !== 'Restoran & Yemek'
       );
-      const placePool = nonFoodPlaces.length > 0 ? nonFoodPlaces : eligiblePlaces;
+      const basePlacePool = nonFoodPlaces.length > 0 ? nonFoodPlaces : eligiblePlaces;
+      const freshPlacePool = basePlacePool.filter(
+        (p) => !recentTitles.some((rt) => rt.toLowerCase().includes(p.name.toLowerCase()))
+      );
+      const placePool = freshPlacePool.length > 0 ? freshPlacePool : basePlacePool;
       const chosen = pickFromArray(placePool, idx + seedOffset);
       usedPlaceIds.add(chosen.id);
       outdoorCountToday += 1;
@@ -674,11 +747,11 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       (bucket === 'evening' || bucket === 'night') &&
       slot.duration >= 32 &&
       slot.duration <= 65 &&
-      liveShows.length > 0 &&
-      showCursor < liveShows.length &&
+      shuffledShows.length > 0 &&
+      showCursor < shuffledShows.length &&
       (idx % 3 === 2 || mediaBudgetMin >= 90)
     ) {
-      const show = liveShows[showCursor++];
+      const show = shuffledShows[showCursor++];
       usedTitles.add(show.title);
       assignedMediaMin += slot.duration;
       blocks.push(makeLiveShowBlock(slot, show, idx));
@@ -688,12 +761,16 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     // Odak / Bir Konu Üzerinde Çalışma Bütçesi (kullanıcı seçtiği saate göre gündüz/akşam önceliklendir)
     const needMoreFocus = focusStudyBudgetMin > 0 && assignedFocusMin < focusStudyBudgetMin;
     if (needMoreFocus && slot.duration >= 30 && bucket !== 'night' && idx % 2 === 0) {
-      const focusCatalog = ALL_CATALOG_ACTIVITIES.filter(
+      const focusCatalogAll = shuffledCatalog.filter(
         (act) =>
           !usedTitles.has(act.title) &&
           (act.domain === 'learn_read' || act.domain === 'creative') &&
           slot.duration >= act.minMinutes - 5
       );
+      const focusCatalogFresh = focusCatalogAll.filter(
+        (act) => !recentSet.has(act.title.toLowerCase())
+      );
+      const focusCatalog = focusCatalogFresh.length > 0 ? focusCatalogFresh : focusCatalogAll;
       if (focusCatalog.length > 0) {
         const chosen = pickFromArray(focusCatalog, idx + seedOffset);
         usedTitles.add(chosen.title);
@@ -706,22 +783,22 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     // Kısa bloklarda (<= 30 dk) bazen canlı Wikipedia konusu öner
     if (
       slot.duration <= 35 &&
-      wikiTopics.length > 0 &&
-      wikiCursor < wikiTopics.length &&
+      shuffledWiki.length > 0 &&
+      wikiCursor < shuffledWiki.length &&
       idx % 4 === 2
     ) {
-      const topic = wikiTopics[wikiCursor++];
+      const topic = shuffledWiki[wikiCursor++];
       usedTitles.add(topic.title);
       if (needMoreFocus) assignedFocusMin += slot.duration;
       blocks.push(makeWikiBlock(slot, topic, idx));
       return;
     }
 
-    // Katalogdan süre, zaman dilimi, öğün boşluğu ve medya bütçesi filtreli aktivite seç
+    // Katalogdan süre, zaman dilimi, öğün boşluğu, medya bütçesi ve günlük yenilik filtreli aktivite seç
     const kitchenAllowed =
       kitchenCountToday < 1 && minGapFromRanges(slot.start, slot.end, mealRanges) >= 120;
 
-    const candidates = ALL_CATALOG_ACTIVITIES.filter((act) => {
+    const candidates = shuffledCatalog.filter((act) => {
       if (usedTitles.has(act.title)) return false;
       if (act.domain === 'kitchen' && !kitchenAllowed) return false;
       if (act.domain === 'media' && !canAddMediaToday) return false;
@@ -731,10 +808,13 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       return true;
     });
 
+    const freshCandidates = candidates.filter((act) => !recentSet.has(act.title.toLowerCase()));
     const fallbackCandidates =
-      candidates.length > 0
+      freshCandidates.length > 0
+        ? freshCandidates
+        : candidates.length > 0
         ? candidates
-        : ALL_CATALOG_ACTIVITIES.filter(
+        : shuffledCatalog.filter(
             (act) =>
               !usedTitles.has(act.title) &&
               (act.domain !== 'kitchen' || kitchenAllowed) &&
@@ -744,7 +824,7 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     const pool =
       fallbackCandidates.length > 0
         ? fallbackCandidates
-        : ALL_CATALOG_ACTIVITIES.filter((act) => act.domain !== 'kitchen' && act.domain !== 'media');
+        : shuffledCatalog.filter((act) => act.domain !== 'kitchen' && act.domain !== 'media');
 
     // Çeşitliliği artırmak için bir önceki blokla aynı domain olmamasını tercih et
     const prevDomain = blocks[blocks.length - 1]?.domain;
@@ -760,6 +840,24 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
     }
     blocks.push(makeCatalogBlock(slot, chosen, idx));
   });
+
+  if (blocks.length === 0 && startFromMin !== null) {
+    blocks.push({
+      id: 'ess-sleep',
+      startTime: minutesToTime(startFromMin),
+      endTime: minutesToTime(startFromMin + 25),
+      durationMinutes: 25,
+      kind: 'essential',
+      domain: 'essential',
+      title: 'Gece Kapanışı & Uyku Hazırlığı',
+      description:
+        'Telefonu yatak dışına bırak, dişlerini fırçala, odayı 5 dk havalandır ve yarın için bir bardak su hazırla.',
+      meta: 'Temel Öz-Bakım • Uyku Kalkanı',
+      points: 1,
+      completed: false,
+      sourceTag: 'Öğün & Öz-Bakım',
+    });
+  }
 
   // Tüm blokları uyanış saatinden uyku saatine göre (gece 12 sonrası en alta gelecek şekilde) sırala
   blocks.sort(

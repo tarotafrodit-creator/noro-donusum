@@ -237,6 +237,7 @@ export interface AppState {
   cravingLogs: CravingLog[];
   metrics: NeuroMetrics;
   lastTaskDate: string;
+  scheduleStartTime?: string | null;
 }
 
 export interface RecoveryPhaseInfo {

@@ -16,6 +16,8 @@ import type {
 import {
   createInitialAppState,
   DEFAULT_TIME_BUDGET,
+  getCurrentStartTimeForProfile,
+  getDateSeed,
   getPhaseForDay,
   getTodayKey,
 } from './engine/personalization';
@@ -173,7 +175,9 @@ export function App() {
                 nearbyPlaces: nextPlaces,
                 wikiTopics: nextWiki,
                 liveShows: nextShows,
-                seedOffset: prev.metrics.cleanDays,
+                seedOffset: getDateSeed(prev.lastTaskDate || getTodayKey(), prev.metrics.cleanDays),
+                startFromTime:
+                  prev.lastTaskDate === getTodayKey() ? (prev.scheduleStartTime ?? null) : null,
               })
             : prev.schedule;
 
@@ -393,6 +397,13 @@ export function App() {
     rewards: RewardItem[],
     startJourneyNow = false
   ) => {
+    const todayKey = getTodayKey();
+    const startFromTime = getCurrentStartTimeForProfile(
+      profile.wakeTime,
+      profile.sleepTime
+    );
+    const seed = getDateSeed(todayKey, state.metrics.cleanDays);
+
     const initialSchedule = buildFullDaySchedule({
       profile,
       habitTarget,
@@ -400,7 +411,8 @@ export function App() {
       nearbyPlaces: state.nearbyPlaces,
       wikiTopics: state.wikiTopics,
       liveShows: state.liveShows,
-      seedOffset: state.metrics.cleanDays,
+      seedOffset: seed,
+      startFromTime,
     });
 
     const actionableCount = initialSchedule.filter((b) => b.points > 0).length;
@@ -415,13 +427,14 @@ export function App() {
       habitTarget,
       rewards,
       schedule: initialSchedule,
+      scheduleStartTime: startFromTime,
       metrics: {
         ...state.metrics,
-        startDate: startJourneyNow ? getTodayKey() : state.metrics.startDate,
+        startDate: startJourneyNow ? todayKey : state.metrics.startDate,
         journeyStartedAt,
         totalTasksAssigned: Math.max(state.metrics.totalTasksAssigned, actionableCount),
       },
-      lastTaskDate: getTodayKey(),
+      lastTaskDate: todayKey,
     };
 
     setState(nextState);
@@ -439,7 +452,9 @@ export function App() {
 
     showToast(
       startJourneyNow
-        ? 'Nöro-Dönüşüm sayacın başlatıldı! Planın senin için kuruldu.'
+        ? startFromTime
+          ? `Nöro-Dönüşümün başladı! Planın ${startFromTime} itibarıyla kuruldu.`
+          : 'Nöro-Dönüşüm sayacın başlatıldı! Planın senin için kuruldu.'
         : 'Tam gün planın güncellendi! Çevre mekanları çekiliyor...'
     );
     void refreshLiveSources(profile, habitTarget, true, false);
@@ -523,9 +538,11 @@ export function App() {
 
   const handleRegenerateAll = () => {
     swapCountRef.current += 3;
-    const seed = swapCountRef.current;
+    const todayKey = getTodayKey();
+    const seed = getDateSeed(todayKey, swapCountRef.current);
 
     setState((prev) => {
+      const recentTitles = prev.schedule.map((b) => b.title);
       const nextSchedule = buildFullDaySchedule({
         profile: prev.profile,
         habitTarget: prev.habitTarget,
@@ -534,6 +551,8 @@ export function App() {
         wikiTopics: prev.wikiTopics,
         liveShows: prev.liveShows,
         seedOffset: seed,
+        startFromTime: prev.lastTaskDate === todayKey ? (prev.scheduleStartTime ?? null) : null,
+        recentTitles,
       });
       return { ...prev, schedule: nextSchedule };
     });
@@ -587,6 +606,7 @@ export function App() {
   const handleUpdateFixedBlocks = (blocks: FixedBlock[]) => {
     setState((prev) => {
       const updatedProfile: UserProfile = { ...prev.profile, fixedBlocks: blocks };
+      const todayKey = getTodayKey();
       const nextSchedule = buildFullDaySchedule({
         profile: updatedProfile,
         habitTarget: prev.habitTarget,
@@ -594,7 +614,9 @@ export function App() {
         nearbyPlaces: prev.nearbyPlaces,
         wikiTopics: prev.wikiTopics,
         liveShows: prev.liveShows,
-        seedOffset: prev.metrics.cleanDays,
+        seedOffset: getDateSeed(todayKey, prev.metrics.cleanDays),
+        startFromTime:
+          prev.lastTaskDate === todayKey ? (prev.scheduleStartTime ?? null) : null,
       });
       return {
         ...prev,
@@ -695,8 +717,10 @@ export function App() {
 
   const handleStartNewDay = () => {
     swapCountRef.current += 5;
+    const todayKey = getTodayKey();
     setState((prev) => {
       const nextCleanDay = prev.metrics.cleanDays + 1;
+      const recentTitles = prev.schedule.map((b) => b.title);
       const nextSchedule = buildFullDaySchedule({
         profile: prev.profile,
         habitTarget: prev.habitTarget,
@@ -704,14 +728,17 @@ export function App() {
         nearbyPlaces: prev.nearbyPlaces,
         wikiTopics: prev.wikiTopics,
         liveShows: prev.liveShows,
-        seedOffset: nextCleanDay + swapCountRef.current,
+        seedOffset: getDateSeed(todayKey, nextCleanDay + swapCountRef.current),
+        startFromTime: null,
+        recentTitles,
       });
       const actionableCount = nextSchedule.filter((b) => b.points > 0).length;
 
       return {
         ...prev,
         schedule: nextSchedule,
-        lastTaskDate: getTodayKey(),
+        scheduleStartTime: null,
+        lastTaskDate: todayKey,
         metrics: {
           ...prev.metrics,
           cleanDays: nextCleanDay,
@@ -720,8 +747,72 @@ export function App() {
         },
       };
     });
-    showToast('Yeni gün başlatıldı! Boş zamanların taze fikirlerle dolduruldu.');
+    showToast('Yeni gün başlatıldı! Tüm gün için yepyeni tavsiyeler hazırlandı.');
   };
+
+  // Takvim günü değiştiğinde otomatik olarak tam gün yeni ve farklı tavsiyelerle planı yenile
+  useEffect(() => {
+    if (!state.onboarded || cloudLoading) return;
+
+    const checkNewDayRollover = () => {
+      const todayKey = getTodayKey();
+      const cur = stateRef.current;
+      if (!cur.onboarded || !cur.lastTaskDate || cur.lastTaskDate === todayKey) {
+        return;
+      }
+
+      const elapsedFromJourney = cur.metrics.journeyStartedAt
+        ? Math.max(
+            1,
+            Math.floor(
+              (Date.now() - new Date(cur.metrics.journeyStartedAt).getTime()) / 86400000
+            ) + 1
+          )
+        : cur.metrics.cleanDays + 1;
+      const nextCleanDay = Math.max(cur.metrics.cleanDays + 1, elapsedFromJourney);
+      const recentTitles = cur.schedule.map((b) => b.title);
+      const nextSchedule = buildFullDaySchedule({
+        profile: cur.profile,
+        habitTarget: cur.habitTarget,
+        weather: cur.weather,
+        nearbyPlaces: cur.nearbyPlaces,
+        wikiTopics: cur.wikiTopics,
+        liveShows: cur.liveShows,
+        seedOffset: getDateSeed(todayKey, nextCleanDay),
+        startFromTime: null,
+        recentTitles,
+      });
+      const actionableCount = nextSchedule.filter((b) => b.points > 0).length;
+
+      setState((prev) => ({
+        ...prev,
+        schedule: nextSchedule,
+        scheduleStartTime: null,
+        lastTaskDate: todayKey,
+        metrics: {
+          ...prev.metrics,
+          cleanDays: nextCleanDay,
+          currentPhase: getPhaseForDay(nextCleanDay),
+          totalTasksAssigned: prev.metrics.totalTasksAssigned + actionableCount,
+        },
+      }));
+      showToast('Yeni gün başladı! Bugün için yepyeni bir tam gün planı hazırlandı.');
+      void refreshLiveSources(cur.profile, cur.habitTarget, false, true);
+    };
+
+    checkNewDayRollover();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkNewDayRollover();
+      }
+    };
+    window.addEventListener('focus', checkNewDayRollover);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', checkNewDayRollover);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [state.onboarded, state.lastTaskDate, cloudLoading, refreshLiveSources, showToast]);
 
   const handleRedeemReward = (rewardId: string) => {
     setState((prev) => ({
