@@ -100,7 +100,18 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+input,
+textarea,
+select {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
 }
 
 h1,
@@ -667,8 +678,18 @@ select:focus,
   }
 }
 
-.task-card-movable {
+.task-card-movable,
+.task-card-movable * {
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+body.is-reordering,
+body.is-reordering * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
 }
 
 .task-card-jiggle {

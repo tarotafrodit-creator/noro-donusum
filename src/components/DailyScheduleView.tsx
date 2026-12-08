@@ -199,6 +199,14 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
   useEffect(() => {
     if (!draggingId) return;
 
+    document.body.classList.add('is-reordering');
+    window.getSelection()?.removeAllRanges();
+
+    const handleSelectStart = (e: Event) => {
+      e.preventDefault();
+    };
+    document.addEventListener('selectstart', handleSelectStart);
+
     const runAutoScroll = () => {
       const y = lastClientYRef.current;
       if (y !== null && draggingIdRef.current) {
@@ -273,6 +281,8 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
       draggingIdRef.current = null;
       previewScheduleRef.current = null;
       didReorderRef.current = false;
+      document.body.classList.remove('is-reordering');
+      window.getSelection()?.removeAllRanges();
       setDraggingId(null);
       setPreviewSchedule(null);
 
@@ -289,6 +299,9 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
     window.addEventListener('touchcancel', finishDrag);
 
     return () => {
+      document.body.classList.remove('is-reordering');
+      document.removeEventListener('selectstart', handleSelectStart);
+      window.getSelection()?.removeAllRanges();
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', finishDrag);
@@ -302,12 +315,29 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
     };
   }, [draggingId]);
 
+  const beginDrag = (blockId: string) => {
+    navigator.vibrate?.(18);
+    window.getSelection()?.removeAllRanges();
+    const snapshot = sortedScheduleRef.current;
+    draggingIdRef.current = blockId;
+    previewScheduleRef.current = snapshot;
+    didReorderRef.current = false;
+    setDraggingId(blockId);
+    setPreviewSchedule(snapshot);
+  };
+
   const handleCardPointerDown = (
     e: React.PointerEvent<HTMLElement>,
     block: ScheduleBlock
   ) => {
     if (block.kind === 'fixed') return;
     const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-drag-handle="true"]')) {
+      e.preventDefault();
+      clearLongPressTimer();
+      beginDrag(block.id);
+      return;
+    }
     if (target?.closest('button, a, input, select, textarea')) return;
 
     clearLongPressTimer();
@@ -316,14 +346,8 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
       pressStartPosRef.current = null;
-      navigator.vibrate?.(18);
-      const snapshot = sortedScheduleRef.current;
-      draggingIdRef.current = block.id;
-      previewScheduleRef.current = snapshot;
-      didReorderRef.current = false;
-      setDraggingId(block.id);
-      setPreviewSchedule(snapshot);
-    }, 320);
+      beginDrag(block.id);
+    }, 250);
   };
 
   const handleCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -822,15 +846,29 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
 
                     {!isFixed && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <GripVertical
-                          size={15}
-                          color={
-                            isDragging
-                              ? 'var(--accent-primary)'
-                              : 'var(--text-muted)'
-                          }
-                          style={{ opacity: isDragging ? 1 : 0.55, cursor: 'grab' }}
-                        />
+                        <span
+                          data-drag-handle="true"
+                          title="Sürükleyerek sırayı değiştir"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '6px 8px',
+                            borderRadius: 10,
+                            cursor: 'grab',
+                            touchAction: 'none',
+                          }}
+                        >
+                          <GripVertical
+                            size={16}
+                            color={
+                              isDragging
+                                ? 'var(--accent-primary)'
+                                : 'var(--text-muted)'
+                            }
+                            style={{ opacity: isDragging ? 1 : 0.65 }}
+                          />
+                        </span>
                         {block.externalUrl && (
                           <a
                             href={block.externalUrl}
