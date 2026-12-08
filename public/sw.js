@@ -1,5 +1,5 @@
-const CACHE_NAME = 'noro-donusum-v3';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/app-icon.svg'];
+const CACHE_NAME = 'noro-donusum-v4';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/app-icon.png'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

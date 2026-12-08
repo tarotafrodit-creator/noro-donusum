@@ -20,6 +20,29 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
     })
   : null;
 
+function translateAuthError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'E-posta veya şifre hatalı.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'E-posta adresin henüz doğrulanmamış. Gelen kutunu kontrol et.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already exists')) {
+    return 'Bu e-posta adresi zaten kayıtlı. "Giriş Yap" sekmesini kullanabilirsin.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'Şifren en az 6 karakter olmalı.';
+  }
+  if (lower.includes('unable to validate email address') || lower.includes('invalid email')) {
+    return 'Lütfen geçerli bir e-posta adresi gir.';
+  }
+  if (lower.includes('rate limit')) {
+    return 'Çok fazla deneme yapıldı. Biraz sonra tekrar dene.';
+  }
+  return message;
+}
+
 export async function signInWithGoogle(): Promise<{ error?: string }> {
   if (!supabase) {
     return {
@@ -35,7 +58,55 @@ export async function signInWithGoogle(): Promise<{ error?: string }> {
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: translateAuthError(error.message) };
+  }
+  return {};
+}
+
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  fullName?: string
+): Promise<{ needsEmailConfirmation: boolean; error?: string }> {
+  if (!supabase) {
+    return {
+      needsEmailConfirmation: false,
+      error: 'Supabase yapılandırılmamış.',
+    };
+  }
+
+  const trimmedName = fullName?.trim();
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: {
+      data: trimmedName ? { full_name: trimmedName } : undefined,
+      emailRedirectTo: window.location.origin,
+    },
+  });
+
+  if (error) {
+    return { needsEmailConfirmation: false, error: translateAuthError(error.message) };
+  }
+
+  return { needsEmailConfirmation: !data.session };
+}
+
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<{ error?: string }> {
+  if (!supabase) {
+    return { error: 'Supabase yapılandırılmamış.' };
+  }
+
+  const { error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+
+  if (error) {
+    return { error: translateAuthError(error.message) };
   }
   return {};
 }

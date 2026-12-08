@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Cloud, Gift, X } from 'lucide-react';
+import { Gift } from 'lucide-react';
 import type {
   AppState,
   CravingLog,
@@ -35,12 +35,15 @@ import {
   isSupabaseConfigured,
   loadUserCloudState,
   saveUserCloudState,
+  signInWithEmail,
   signInWithGoogle,
   signOutFromCloud,
+  signUpWithEmail,
   supabase,
 } from './services/supabaseClient';
 import { Header } from './components/Header';
 import { BottomNav, type AppTab } from './components/BottomNav';
+import { AuthGate } from './components/AuthGate';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { DailyScheduleView } from './components/DailyScheduleView';
 import { PlacesExplorer } from './components/PlacesExplorer';
@@ -55,7 +58,6 @@ import { AccountSyncCard } from './components/AccountSyncCard';
 
 const STORAGE_KEY = 'noro_donusum_state_v2';
 const WARM_UI_FLAG = 'noro_theme_v3_warm';
-const PENDING_ONBOARDING_UPLOAD_KEY = 'noro_pending_onboarding_upload';
 
 function loadState(): AppState {
   try {
@@ -99,12 +101,13 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const swapCountRef = useRef(1);
 
-  // Bulut & Google Giriş State'leri
+  // Bulut & Zorunlu Kimlik Doğrulama State'leri
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(Boolean(supabase));
+  const [cloudLoading, setCloudLoading] = useState<boolean>(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const [dismissGuestBanner, setDismissGuestBanner] = useState(false);
   const cloudReadyRef = useRef(false);
   const syncedUserIdRef = useRef<string | null>(null);
   const stateRef = useRef(state);
@@ -192,17 +195,22 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Supabase Oturum Dinleyicisi ve İlk Bulut Senkronizasyonu
+  // Supabase Oturum Dinleyicisi ve Bulut Senkronizasyonu
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setAuthChecking(false);
+      return;
+    }
     let active = true;
 
     const handleSignedIn = async (user: User) => {
       if (!active) return;
       setAuthUser(user);
+      setAuthChecking(false);
       if (syncedUserIdRef.current === user.id) return;
       syncedUserIdRef.current = user.id;
       cloudReadyRef.current = false;
+      setCloudLoading(true);
       setSyncStatus('saving');
 
       const cloud = await loadUserCloudState(user.id);
@@ -210,28 +218,12 @@ export function App() {
 
       if (cloud.error) {
         setSyncStatus('error');
+        setCloudLoading(false);
         cloudReadyRef.current = true;
         return;
       }
 
-      const hasPendingOnboardingUpload =
-        localStorage.getItem(PENDING_ONBOARDING_UPLOAD_KEY) === '1';
-
-      if (hasPendingOnboardingUpload) {
-        localStorage.removeItem(PENDING_ONBOARDING_UPLOAD_KEY);
-        const saved = await saveUserCloudState(user, stateRef.current);
-        if (!active) return;
-        if (saved.error) {
-          setSyncStatus('error');
-        } else {
-          setLastSyncedAt(saved.updatedAt ?? new Date().toISOString());
-          setSyncStatus('saved');
-          showToast('Google hesabın bağlandı ve yeni planın kaydedildi!');
-        }
-        if (stateRef.current.nearbyPlaces.length === 0 || !stateRef.current.weather) {
-          void refreshLiveSources(stateRef.current.profile, stateRef.current.habitTarget, true, false);
-        }
-      } else if (cloud.state && cloud.state.onboarded) {
+      if (cloud.state && cloud.state.onboarded) {
         const mergedProfile: UserProfile = {
           ...stateRef.current.profile,
           ...(cloud.state.profile ?? {}),
@@ -260,12 +252,11 @@ export function App() {
         }));
         setLastSyncedAt(cloud.updatedAt);
         setSyncStatus('saved');
-        showToast('Hoş geldin! Verilerin buluttan yüklendi.');
 
         if (stateRef.current.nearbyPlaces.length === 0 || !stateRef.current.weather) {
           void refreshLiveSources(mergedProfile, mergedHabit, false, false);
         }
-      } else {
+      } else if (stateRef.current.onboarded) {
         const saved = await saveUserCloudState(user, stateRef.current);
         if (!active) return;
         if (saved.error) {
@@ -273,16 +264,22 @@ export function App() {
         } else {
           setLastSyncedAt(saved.updatedAt ?? new Date().toISOString());
           setSyncStatus('saved');
-          showToast('Google hesabın bağlandı ve verilerin buluta yedeklendi!');
+          showToast('Hesabın bağlandı ve mevcut planın buluta aktarıldı!');
         }
+      } else {
+        setSyncStatus('idle');
       }
 
+      setCloudLoading(false);
       cloudReadyRef.current = true;
     };
 
     void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
       if (data.session?.user) {
         void handleSignedIn(data.session.user);
+      } else {
+        setAuthChecking(false);
       }
     });
 
@@ -293,6 +290,8 @@ export function App() {
         void handleSignedIn(session.user);
       } else {
         setAuthUser(null);
+        setAuthChecking(false);
+        setCloudLoading(false);
         syncedUserIdRef.current = null;
         cloudReadyRef.current = false;
         setSyncStatus('idle');
@@ -331,15 +330,31 @@ export function App() {
     }
   };
 
+  const handleEmailSignUp = async (email: string, password: string, fullName?: string) => {
+    return signUpWithEmail(email, password, fullName);
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    return signInWithEmail(email, password);
+  };
+
   const handleSignOut = async () => {
     setAuthBusy(true);
     await signOutFromCloud();
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     setAuthBusy(false);
     setAuthUser(null);
+    setCloudLoading(false);
     syncedUserIdRef.current = null;
     cloudReadyRef.current = false;
     setSyncStatus('idle');
-    showToast('Bulut oturumu kapatıldı. Verilerin bu cihazda kalmaya devam eder.');
+    setLastSyncedAt(null);
+    setState(createInitialAppState());
+    showToast('Oturum kapatıldı.');
   };
 
   const handleManualSync = async () => {
@@ -379,41 +394,6 @@ export function App() {
     });
 
     const actionableCount = initialSchedule.filter((b) => b.points > 0).length;
-
-    setState((prev) => ({
-      ...prev,
-      onboarded: true,
-      profile,
-      habitTarget,
-      rewards,
-      schedule: initialSchedule,
-      metrics: {
-        ...prev.metrics,
-        totalTasksAssigned: Math.max(prev.metrics.totalTasksAssigned, actionableCount),
-      },
-      lastTaskDate: getTodayKey(),
-    }));
-
-    showToast('Boş zamanların hesaplandı ve tam gün planın kuruldu! Çevre mekanları çekiliyor...');
-    void refreshLiveSources(profile, habitTarget, true, false);
-  };
-
-  const handleCompleteOnboardingWithGoogle = (
-    profile: UserProfile,
-    habitTarget: HabitTarget,
-    rewards: RewardItem[]
-  ) => {
-    const initialSchedule = buildFullDaySchedule({
-      profile,
-      habitTarget,
-      weather: state.weather,
-      nearbyPlaces: state.nearbyPlaces,
-      wikiTopics: state.wikiTopics,
-      liveShows: state.liveShows,
-      seedOffset: state.metrics.cleanDays,
-    });
-
-    const actionableCount = initialSchedule.filter((b) => b.points > 0).length;
     const nextState: AppState = {
       ...state,
       onboarded: true,
@@ -428,15 +408,21 @@ export function App() {
       lastTaskDate: getTodayKey(),
     };
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-      localStorage.setItem(PENDING_ONBOARDING_UPLOAD_KEY, '1');
-    } catch {
-      // localStorage doluysa sessizce devam et
+    setState(nextState);
+    if (authUser) {
+      setSyncStatus('saving');
+      void saveUserCloudState(authUser, nextState).then((res) => {
+        if (res.error) {
+          setSyncStatus('error');
+        } else {
+          setLastSyncedAt(res.updatedAt ?? new Date().toISOString());
+          setSyncStatus('saved');
+        }
+      });
     }
 
-    setState(nextState);
-    void handleGoogleSignIn();
+    showToast('Boş zamanların hesaplandı ve tam gün planın kuruldu! Çevre mekanları çekiliyor...');
+    void refreshLiveSources(profile, habitTarget, true, false);
   };
 
   const handleToggleBlock = (blockId: string) => {
@@ -783,85 +769,70 @@ export function App() {
     neuro: 'Gelişim & Ödüller',
   };
 
+  const showShellHeader = Boolean(authUser && !cloudLoading);
+
   return (
     <div className="app-shell">
-      <Header
-        theme={state.theme}
-        onToggleTheme={toggleTheme}
-        onOpenCrisis={() => setCrisisOpen(true)}
-        onResetOnboarding={() => setState((prev) => ({ ...prev, onboarded: false }))}
-        currentPhase={state.metrics.currentPhase}
-        cleanDays={state.metrics.cleanDays}
-        showActions={state.onboarded}
-        screenTitle={state.onboarded ? tabTitles[activeTab] : 'Nöro-Dönüşüm'}
-      />
+      {showShellHeader && (
+        <Header
+          theme={state.theme}
+          onToggleTheme={toggleTheme}
+          onOpenCrisis={() => setCrisisOpen(true)}
+          onResetOnboarding={() => setState((prev) => ({ ...prev, onboarded: false }))}
+          currentPhase={state.metrics.currentPhase}
+          cleanDays={state.metrics.cleanDays}
+          showActions={state.onboarded}
+          screenTitle={state.onboarded ? tabTitles[activeTab] : 'Nöro-Dönüşüm'}
+        />
+      )}
 
-      {!state.onboarded ? (
+      {authChecking || (authUser && cloudLoading) ? (
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 14,
+            padding: 24,
+          }}
+        >
+          <img
+            src="/app-icon.png"
+            alt="Nöro-Dönüşüm"
+            style={{
+              width: 72,
+              height: 72,
+              borderRadius: 20,
+              boxShadow: 'var(--shadow-sm)',
+              border: '1px solid var(--border)',
+            }}
+          />
+          <p style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            Hesabın ve planın yükleniyor...
+          </p>
+        </div>
+      ) : !authUser ? (
+        <AuthGate
+          isConfigured={isSupabaseConfigured}
+          authBusy={authBusy}
+          onGoogleSignIn={() => void handleGoogleSignIn()}
+          onEmailSignUp={handleEmailSignUp}
+          onEmailSignIn={handleEmailSignIn}
+        />
+      ) : !state.onboarded ? (
         <OnboardingWizard
           initialProfile={state.profile}
           initialHabit={state.habitTarget}
           initialRewards={state.rewards}
           onComplete={handleCompleteOnboarding}
-          onGoogleSignIn={() => void handleGoogleSignIn()}
-          isCloudConfigured={isSupabaseConfigured}
-          isSignedIn={Boolean(authUser)}
-          onCompleteWithGoogle={handleCompleteOnboardingWithGoogle}
-          authBusy={authBusy}
         />
       ) : (
         <>
           <main className="main-content">
             {activeTab === 'plan' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {!authUser && !dismissGuestBanner && isSupabaseConfigured && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      padding: '10px 14px',
-                      borderRadius: 18,
-                      backgroundColor: 'var(--bg-card)',
-                      border: '1px solid var(--border)',
-                      boxShadow: 'var(--shadow-sm)',
-                      fontSize: '0.82rem',
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        color: 'var(--text-secondary)',
-                        fontWeight: 500,
-                      }}
-                    >
-                      <Cloud size={15} color="var(--accent-primary)" />
-                      Verilerini bulutta yedeklemek için Google ile bağlan
-                    </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="btn btn-dark btn-sm"
-                        onClick={() => void handleGoogleSignIn()}
-                        disabled={authBusy}
-                      >
-                        {authBusy ? '...' : 'Bağlan'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        onClick={() => setDismissGuestBanner(true)}
-                        aria-label="Kapat"
-                        style={{ padding: 4 }}
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {unlockedRewardsCount > 0 && (
                   <button
                     type="button"
@@ -929,11 +900,9 @@ export function App() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <AccountSyncCard
                   user={authUser}
-                  isConfigured={isSupabaseConfigured}
                   syncStatus={syncStatus}
                   lastSyncedAt={lastSyncedAt}
                   authBusy={authBusy}
-                  onGoogleSignIn={() => void handleGoogleSignIn()}
                   onSignOut={() => void handleSignOut()}
                   onManualSync={() => void handleManualSync()}
                 />

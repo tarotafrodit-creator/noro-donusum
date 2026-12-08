@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Brain,
   Check,
   Clock,
   Compass,
@@ -10,8 +9,6 @@ import {
   MapPin,
   Plus,
   Search,
-  ShieldCheck,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -47,15 +44,6 @@ interface OnboardingWizardProps {
     habit: HabitTarget,
     rewards: RewardItem[]
   ) => void;
-  onGoogleSignIn?: () => void;
-  isCloudConfigured?: boolean;
-  isSignedIn?: boolean;
-  onCompleteWithGoogle?: (
-    profile: UserProfile,
-    habit: HabitTarget,
-    rewards: RewardItem[]
-  ) => void;
-  authBusy?: boolean;
 }
 
 const WORK_OPTIONS: { value: WorkStatus; label: string }[] = [
@@ -133,13 +121,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   initialHabit,
   initialRewards,
   onComplete,
-  onGoogleSignIn,
-  isCloudConfigured = false,
-  isSignedIn = false,
-  onCompleteWithGoogle,
-  authBusy = false,
 }) => {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(1);
   const [profile, setProfile] = useState<UserProfile>(initialProfile);
   const [habit, setHabit] = useState<HabitTarget>(initialHabit);
   const [rewards, setRewards] = useState<RewardItem[]>(initialRewards);
@@ -245,219 +228,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     setNewRewardTitle('');
   };
 
-  /* Karşılama Ekranı (Step 0) */
-  if (step === 0) {
-    return (
-      <div
-        style={{
-          maxWidth: 520,
-          margin: '0 auto',
-          padding: '18px 16px 40px',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 20,
-        }}
-      >
-        {/* Yumuşak Sıcak İllüstrasyon Kartı */}
-        <div
-          className="card"
-          style={{
-            width: '100%',
-            padding: '28px 20px',
-            borderRadius: 30,
-            background:
-              'radial-gradient(circle at 50% 30%, rgba(242, 139, 91, 0.24), var(--bg-card) 72%)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 18,
-            position: 'relative',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-              gap: 8,
-              flexWrap: 'wrap',
-            }}
-          >
-            <span
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                border: '1px solid var(--border)',
-                borderRadius: 999,
-                padding: '7px 13px',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                boxShadow: 'var(--shadow-sm)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <MapPin size={14} color="var(--accent-primary)" />
-              Gerçek Mekanlar
-            </span>
-
-            <span
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                border: '1px solid var(--border)',
-                borderRadius: 999,
-                padding: '7px 13px',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                boxShadow: 'var(--shadow-sm)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <ShieldCheck size={14} color="var(--emerald)" />
-              15 dk Kriz Kalkanı
-            </span>
-          </div>
-
-          <div
-            style={{
-              width: 112,
-              height: 112,
-              borderRadius: 32,
-              backgroundColor: 'var(--dark-surface)',
-              color: 'var(--dark-surface-ink)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: 'var(--shadow-md)',
-              margin: '6px 0',
-            }}
-          >
-            <Brain size={54} color="#F28B5B" strokeWidth={1.9} />
-          </div>
-
-          <span
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border)',
-              borderRadius: 999,
-              padding: '7px 14px',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              boxShadow: 'var(--shadow-sm)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <Sparkles size={14} color="var(--accent-primary)" />
-            %55 Esnek Ödül Sistemi
-          </span>
-        </div>
-
-        <div style={{ textAlign: 'center', padding: '0 8px' }}>
-          <h1
-            style={{
-              fontSize: '2.05rem',
-              lineHeight: 1.12,
-              fontWeight: 800,
-              marginBottom: 10,
-            }}
-          >
-            Günün, Yeniden Tasarlandı.
-          </h1>
-          <p
-            style={{
-              color: 'var(--text-secondary)',
-              fontSize: '0.94rem',
-              maxWidth: 380,
-              margin: '0 auto',
-            }}
-          >
-            Amaçsız kaydırma yerine bulunduğun yere, hava durumuna ve saatine göre gerçekçi bir yaşam planı.
-          </p>
-        </div>
-
-        {/* Minimal İlerleme Noktaları */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span
-            style={{
-              width: 18,
-              height: 6,
-              borderRadius: 99,
-              backgroundColor: 'var(--text-primary)',
-            }}
-          />
-          <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: 99,
-              backgroundColor: 'var(--border-strong)',
-            }}
-          />
-          <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: 99,
-              backgroundColor: 'var(--border-strong)',
-            }}
-          />
-        </div>
-
-        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <button
-            type="button"
-            className="btn btn-dark"
-            onClick={() => setStep(1)}
-            style={{ width: '100%', padding: '15px 20px', fontSize: '1rem' }}
-          >
-            Hemen Başla
-            <ArrowRight size={18} />
-          </button>
-
-          {onGoogleSignIn && isCloudConfigured && !isSignedIn && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={onGoogleSignIn}
-              disabled={authBusy}
-              style={{ width: '100%', padding: '13px 18px' }}
-            >
-              <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#EA4335"
-                  d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-2H12Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M3.6 7.5 6.8 9.8C7.7 7.6 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.4 5Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M12 21.5c2.5 0 4.6-.8 6.1-2.3l-2.8-2.3c-.8.5-1.8.9-3.3.9-3.9 0-5.2-2.6-5.5-3.9l-3.2 2.5c1.5 3 4.6 5.1 8.7 5.1Z"
-                />
-                <path
-                  fill="#4285F4"
-                  d="M21.1 12.2c0-.6-.1-1.1-.2-2H12v3.9h5.5c-.3 1.2-1 2.2-2.2 2.9l2.8 2.3c1.7-1.6 3-3.9 3-7.1Z"
-                />
-              </svg>
-              <span>
-                {authBusy ? 'Google’a yönlendiriliyor...' : 'Google ile Giriş Yap (Mevcut Hesabını Getir)'}
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  const totalSteps = !isSignedIn && isCloudConfigured ? 6 : 5;
-  const progress = (step / totalSteps) * 100;
+  const progress = (step / 5) * 100;
 
   return (
     <div
@@ -476,7 +247,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             marginBottom: 8,
           }}
         >
-          <span className="badge badge-accent">Adım {step} / {totalSteps}</span>
+          <span className="badge badge-accent">Adım {step} / 5</span>
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
             Kişisel Gün Mimarisi
           </span>
@@ -1135,117 +906,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </div>
         )}
 
-        {step === 6 && (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              textAlign: 'center',
-              gap: 16,
-              padding: '10px 4px',
-            }}
-          >
-            <div
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: 20,
-                backgroundColor: 'var(--accent-primary-soft)',
-                color: 'var(--accent-primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <ShieldCheck size={32} />
-            </div>
-
-            <div>
-              <h2 style={{ fontSize: '1.36rem', marginBottom: 6 }}>
-                Planın Hazır! Hesabını Oluştur
-              </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', maxWidth: 420 }}>
-                Verdiğin cevaplar kaybolmasın ve telefon/bilgisayar değiştiğinde bile planın,
-                ödüllerin ve ilerlemen seninle kalsın diye Google hesabınla kaydet.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
-              <span className="badge badge-stone">
-                <MapPin size={13} color="var(--accent-primary)" />
-                {profile.location.cityLabel}
-              </span>
-              <span className="badge badge-stone">
-                <Clock size={13} color="var(--emerald)" />
-                Net Boş Zaman: {freeHours} sa {freeMins} dk
-              </span>
-              <span className="badge badge-stone">
-                <Gift size={13} color="var(--amber)" />
-                {rewards.length} ödül
-              </span>
-            </div>
-
-            <div
-              style={{
-                width: '100%',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                marginTop: 6,
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-dark"
-                onClick={() =>
-                  onCompleteWithGoogle
-                    ? onCompleteWithGoogle(profile, habit, rewards)
-                    : onComplete(profile, habit, rewards)
-                }
-                disabled={authBusy}
-                style={{ width: '100%', padding: '15px 20px', fontSize: '0.98rem' }}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-2H12Z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M3.6 7.5 6.8 9.8C7.7 7.6 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.4 5Z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M12 21.5c2.5 0 4.6-.8 6.1-2.3l-2.8-2.3c-.8.5-1.8.9-3.3.9-3.9 0-5.2-2.6-5.5-3.9l-3.2 2.5c1.5 3 4.6 5.1 8.7 5.1Z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M21.1 12.2c0-.6-.1-1.1-.2-2H12v3.9h5.5c-.3 1.2-1 2.2-2.2 2.9l2.8 2.3c1.7-1.6 3-3.9 3-7.1Z"
-                  />
-                </svg>
-                <span>
-                  {authBusy ? 'Google’a yönlendiriliyor...' : 'Google ile Kaydet & Başla'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => onComplete(profile, habit, rewards)}
-                disabled={authBusy}
-                style={{ width: '100%', fontSize: '0.84rem' }}
-              >
-                Şimdilik Misafir Olarak Devam Et
-              </button>
-            </div>
-          </div>
-        )}
-
         <div
           style={{
             display: 'flex',
-            justifyContent: 'space-between',
+            justifyContent: step > 1 ? 'space-between' : 'flex-end',
             alignItems: 'center',
             marginTop: 24,
             paddingTop: 16,
@@ -1253,21 +917,23 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             gap: 10,
           }}
         >
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setStep(step - 1)}
-          >
-            <ArrowLeft size={16} />
-            Geri
-          </button>
+          {step > 1 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setStep(step - 1)}
+            >
+              <ArrowLeft size={16} />
+              Geri
+            </button>
+          )}
 
-          {step < totalSteps ? (
+          {step < 5 ? (
             <button type="button" className="btn btn-dark" onClick={() => setStep(step + 1)}>
               Devam Et
               <ArrowRight size={16} />
             </button>
-          ) : step === 5 && totalSteps === 5 ? (
+          ) : (
             <button
               type="button"
               className="btn btn-dark"
@@ -1276,7 +942,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               <Check size={16} />
               Planımı Oluştur
             </button>
-          ) : null}
+          )}
         </div>
       </div>
     </div>
