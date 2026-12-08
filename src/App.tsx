@@ -520,6 +520,35 @@ export function App() {
     }
   };
 
+  const handleResetCounter = () => {
+    const todayKey = getTodayKey();
+    const nowIso = new Date().toISOString();
+    const nextState: AppState = {
+      ...state,
+      metrics: {
+        ...state.metrics,
+        startDate: todayKey,
+        journeyStartedAt: nowIso,
+        cleanDays: 1,
+        currentPhase: 1,
+      },
+    };
+    setState(nextState);
+    setSettingsOpen(false);
+    if (authUser) {
+      setSyncStatus('saving');
+      void saveUserCloudState(authUser, nextState).then((res) => {
+        if (res.error) {
+          setSyncStatus('error');
+        } else {
+          setLastSyncedAt(res.updatedAt ?? new Date().toISOString());
+          setSyncStatus('saved');
+        }
+      });
+    }
+    showToast('Nöro-Dönüşüm sayacın 1. günden ve şu andan itibaren yeniden başlatıldı.');
+  };
+
   const handleStartJourney = () => {
     const nowIso = new Date().toISOString();
     setState((prev) => {
@@ -1270,6 +1299,7 @@ export function App() {
           habitTarget={state.habitTarget}
           onClose={() => setSettingsOpen(false)}
           onSave={handleSaveSettings}
+          onResetCounter={handleResetCounter}
         />
       )}
 

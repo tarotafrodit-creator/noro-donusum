@@ -3,6 +3,7 @@ import {
   Clock,
   LocateFixed,
   MapPin,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -38,6 +39,7 @@ interface SettingsModalProps {
   habitTarget: HabitTarget;
   onClose: () => void;
   onSave: (nextProfile: UserProfile, nextHabit: HabitTarget) => void;
+  onResetCounter?: () => void;
 }
 
 const WORK_STATUSES: { value: WorkStatus; label: string }[] = [
@@ -83,7 +85,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   habitTarget,
   onClose,
   onSave,
+  onResetCounter,
 }) => {
+  const [confirmReset, setConfirmReset] = useState(false);
   const [wakeTime, setWakeTime] = useState(profile.wakeTime || '08:00');
   const [sleepTime, setSleepTime] = useState(profile.sleepTime || '23:30');
   const [workStatus, setWorkStatus] = useState<WorkStatus>(profile.workStatus);
@@ -711,6 +715,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
           </section>
+
+          {onResetCounter && (
+            <section
+              className="card"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                borderColor: 'rgba(217, 91, 91, 0.3)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <p style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Nöro-Dönüşüm Sayacı
+                  </p>
+                  <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    İstersen sayacı 1. günden ve şu andan itibaren yeniden başlatabilirsin.
+                  </p>
+                </div>
+                {!confirmReset && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(true)}
+                    className="btn btn-secondary btn-sm"
+                    style={{ color: 'var(--rose)' }}
+                  >
+                    <RotateCcw size={13} />
+                    Sayacı Sıfırla
+                  </button>
+                )}
+              </div>
+
+              {confirmReset && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    padding: '10px 12px',
+                    borderRadius: 14,
+                    backgroundColor: 'var(--rose-soft)',
+                  }}
+                >
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--rose)' }}>
+                    Sayacın sıfırlanıp şu andan itibaren başlayacak. Emin misin?
+                  </span>
+                  <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(false)}
+                      className="btn btn-ghost btn-sm"
+                    >
+                      İptal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmReset(false);
+                        onResetCounter();
+                      }}
+                      className="btn btn-danger btn-sm"
+                    >
+                      Evet, Sıfırla
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
         </div>
 
         {/* Sticky Footer */}
