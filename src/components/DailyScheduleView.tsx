@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
-  CalendarPlus,
   Check,
   CloudRain,
   Coffee,
@@ -126,7 +125,6 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
   onChangeRadiusKm,
   onUpdateFixedBlocks,
   onAddCustomBlock,
-  onStartNewDay,
 }) => {
   const [showAddForm, setShowAddForm] = useState(false);
   const [showFixedEditor, setShowFixedEditor] = useState(false);
@@ -333,15 +331,6 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
           >
             <Sliders size={13} />
             Sabit Saatler
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onStartNewDay}
-          >
-            <CalendarPlus size={13} />
-            Yeni Gün
           </button>
         </div>
 
