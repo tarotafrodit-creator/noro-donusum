@@ -60,6 +60,7 @@ import { NeuroDashboard } from './components/NeuroDashboard';
 import { CrisisModal } from './components/CrisisModal';
 import { AccountSyncCard } from './components/AccountSyncCard';
 import { NotificationSettingsCard } from './components/NotificationSettingsCard';
+import { SettingsModal } from './components/SettingsModal';
 
 const STORAGE_KEY = 'noro_donusum_state_v2';
 const WARM_UI_FLAG = 'noro_theme_v3_warm';
@@ -105,6 +106,7 @@ export function App() {
   const [state, setState] = useState<AppState>(loadState);
   const [activeTab, setActiveTab] = useState<AppTab>('plan');
   const [crisisOpen, setCrisisOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [loadingLive, setLoadingLive] = useState(false);
   const [providerLabel, setProviderLabel] = useState('Çevre Keşfi');
   const [toast, setToast] = useState<string | null>(null);
@@ -433,7 +435,10 @@ export function App() {
       scheduleStartTime: startFromTime,
       metrics: {
         ...state.metrics,
-        startDate: startJourneyNow ? todayKey : state.metrics.startDate,
+        startDate:
+          !state.metrics.journeyStartedAt && startJourneyNow
+            ? todayKey
+            : state.metrics.startDate,
         journeyStartedAt,
         totalTasksAssigned: Math.max(state.metrics.totalTasksAssigned, actionableCount),
       },
@@ -461,6 +466,58 @@ export function App() {
         : 'Tam gün planın güncellendi! Çevre mekanları çekiliyor...'
     );
     void refreshLiveSources(profile, habitTarget, true, false);
+  };
+
+  const handleSaveSettings = (nextProfile: UserProfile, nextHabit: HabitTarget) => {
+    const todayKey = getTodayKey();
+    const startFromTime =
+      state.lastTaskDate === todayKey ? state.scheduleStartTime ?? undefined : undefined;
+    const seed = getDateSeed(todayKey, state.metrics.cleanDays);
+
+    const updatedSchedule = buildFullDaySchedule({
+      profile: nextProfile,
+      habitTarget: nextHabit,
+      weather: state.weather,
+      nearbyPlaces: state.nearbyPlaces,
+      wikiTopics: state.wikiTopics,
+      liveShows: state.liveShows,
+      seedOffset: seed,
+      startFromTime,
+    });
+
+    const locationChanged =
+      nextProfile.location.cityLabel !== state.profile.location.cityLabel ||
+      nextProfile.location.lat !== state.profile.location.lat ||
+      nextProfile.location.lon !== state.profile.location.lon ||
+      nextProfile.location.searchRadiusKm !== state.profile.location.searchRadiusKm;
+
+    const nextState: AppState = {
+      ...state,
+      profile: nextProfile,
+      habitTarget: nextHabit,
+      schedule: updatedSchedule,
+      lastTaskDate: todayKey,
+    };
+
+    setState(nextState);
+    setSettingsOpen(false);
+
+    if (authUser) {
+      setSyncStatus('saving');
+      void saveUserCloudState(authUser, nextState).then((res) => {
+        if (res.error) {
+          setSyncStatus('error');
+        } else {
+          setLastSyncedAt(res.updatedAt ?? new Date().toISOString());
+          setSyncStatus('saved');
+        }
+      });
+    }
+
+    showToast('Ayarların kaydedildi ve günlük planın sayacın korunarak güncellendi!');
+    if (locationChanged) {
+      void refreshLiveSources(nextProfile, nextHabit, true, false);
+    }
   };
 
   const handleStartJourney = () => {
@@ -1001,7 +1058,7 @@ export function App() {
           theme={state.theme}
           onToggleTheme={toggleTheme}
           onOpenCrisis={() => setCrisisOpen(true)}
-          onResetOnboarding={() => setState((prev) => ({ ...prev, onboarded: false }))}
+          onResetOnboarding={() => setSettingsOpen(true)}
           currentPhase={effectivePhase}
           cleanDays={effectiveCleanDays}
           showActions={state.onboarded}
@@ -1204,6 +1261,15 @@ export function App() {
           habitTarget={state.habitTarget}
           onClose={() => setCrisisOpen(false)}
           onLogCraving={handleLogCraving}
+        />
+      )}
+
+      {settingsOpen && state.onboarded && (
+        <SettingsModal
+          profile={state.profile}
+          habitTarget={state.habitTarget}
+          onClose={() => setSettingsOpen(false)}
+          onSave={handleSaveSettings}
         />
       )}
 
