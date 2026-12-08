@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -7,6 +7,7 @@ import {
   Dumbbell,
   ExternalLink,
   Film,
+  GripVertical,
   Lock,
   MapPin,
   Moon,
@@ -20,7 +21,11 @@ import {
   Users,
   Utensils,
 } from 'lucide-react';
-import { computeFreeWindows, toWakeRelativeMinutes } from '../engine/scheduleBuilder';
+import {
+  computeFreeWindows,
+  recalculateScheduleOrder,
+  toWakeRelativeMinutes,
+} from '../engine/scheduleBuilder';
 import { NeuroCounterCard } from './NeuroCounterCard';
 import { SegmentedArcGauge } from './SegmentedArcGauge';
 import type {
@@ -54,7 +59,8 @@ interface DailyScheduleViewProps {
     endTime: string,
     points: 1 | 2 | 3
   ) => void;
-  onStartNewDay: () => void;
+  onStartNewDay?: () => void;
+  onReorderSchedule?: (nextSchedule: ScheduleBlock[]) => void;
 }
 
 const DOMAIN_STYLE: Record<
@@ -125,9 +131,25 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
   onChangeRadiusKm,
   onUpdateFixedBlocks,
   onAddCustomBlock,
+  onReorderSchedule,
 }) => {
   const [showAddForm, setShowAddForm] = useState(false);
   const [showFixedEditor, setShowFixedEditor] = useState(false);
+
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [previewSchedule, setPreviewSchedule] = useState<ScheduleBlock[] | null>(null);
+  const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const draggingIdRef = useRef<string | null>(null);
+  const previewScheduleRef = useRef<ScheduleBlock[] | null>(null);
+  const didReorderRef = useRef(false);
+  const lastClientYRef = useRef<number | null>(null);
+  const autoScrollRafRef = useRef<number | null>(null);
+  const wakeTimeRef = useRef(profile.wakeTime);
+  wakeTimeRef.current = profile.wakeTime;
+  const onReorderRef = useRef(onReorderSchedule);
+  onReorderRef.current = onReorderSchedule;
 
   const [customTitle, setCustomTitle] = useState('');
   const [customStart, setCustomStart] = useState('20:00');
@@ -153,6 +175,168 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
       ),
     [schedule, profile.wakeTime]
   );
+
+  const sortedScheduleRef = useRef(sortedSchedule);
+  sortedScheduleRef.current = sortedSchedule;
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressStartPosRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => {
+      clearLongPressTimer();
+      if (autoScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(autoScrollRafRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draggingId) return;
+
+    const runAutoScroll = () => {
+      const y = lastClientYRef.current;
+      if (y !== null && draggingIdRef.current) {
+        if (y < 85) {
+          window.scrollBy(0, -10);
+        } else if (y > window.innerHeight - 85) {
+          window.scrollBy(0, 10);
+        }
+        autoScrollRafRef.current = window.requestAnimationFrame(runAutoScroll);
+      } else {
+        autoScrollRafRef.current = null;
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (draggingIdRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const activeId = draggingIdRef.current;
+      const curList = previewScheduleRef.current;
+      if (!activeId || !curList) return;
+
+      lastClientYRef.current = e.clientY;
+      if (autoScrollRafRef.current === null && (e.clientY < 85 || e.clientY > window.innerHeight - 85)) {
+        autoScrollRafRef.current = window.requestAnimationFrame(runAutoScroll);
+      }
+
+      const currentIdx = curList.findIndex((b) => b.id === activeId);
+      if (currentIdx === -1) return;
+
+      let targetIdx = currentIdx;
+      for (let i = 0; i < curList.length; i++) {
+        if (i === currentIdx) continue;
+        const el = cardRefs.current.get(curList[i].id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const mid = rect.top + rect.height / 2;
+        if (i < currentIdx && e.clientY < mid) {
+          targetIdx = i;
+          break;
+        }
+        if (i > currentIdx && e.clientY > mid) {
+          targetIdx = i;
+        }
+      }
+
+      if (targetIdx !== currentIdx) {
+        const moved = [...curList];
+        const [item] = moved.splice(currentIdx, 1);
+        moved.splice(targetIdx, 0, item);
+        const recalculated = recalculateScheduleOrder(moved, wakeTimeRef.current);
+        previewScheduleRef.current = recalculated;
+        didReorderRef.current = true;
+        setPreviewSchedule(recalculated);
+      }
+    };
+
+    const finishDrag = () => {
+      if (!draggingIdRef.current) return;
+      if (autoScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(autoScrollRafRef.current);
+        autoScrollRafRef.current = null;
+      }
+      lastClientYRef.current = null;
+
+      const committed = previewScheduleRef.current;
+      const changed = didReorderRef.current;
+
+      draggingIdRef.current = null;
+      previewScheduleRef.current = null;
+      didReorderRef.current = false;
+      setDraggingId(null);
+      setPreviewSchedule(null);
+
+      if (changed && committed) {
+        onReorderRef.current?.(committed);
+      }
+    };
+
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('touchend', finishDrag);
+    window.addEventListener('touchcancel', finishDrag);
+
+    return () => {
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+      window.removeEventListener('touchend', finishDrag);
+      window.removeEventListener('touchcancel', finishDrag);
+      if (autoScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(autoScrollRafRef.current);
+        autoScrollRafRef.current = null;
+      }
+    };
+  }, [draggingId]);
+
+  const handleCardPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    block: ScheduleBlock
+  ) => {
+    if (block.kind === 'fixed') return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea')) return;
+
+    clearLongPressTimer();
+    pressStartPosRef.current = { x: e.clientX, y: e.clientY };
+
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      pressStartPosRef.current = null;
+      navigator.vibrate?.(18);
+      const snapshot = sortedScheduleRef.current;
+      draggingIdRef.current = block.id;
+      previewScheduleRef.current = snapshot;
+      didReorderRef.current = false;
+      setDraggingId(block.id);
+      setPreviewSchedule(snapshot);
+    }, 320);
+  };
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!pressStartPosRef.current || longPressTimerRef.current === null) return;
+    const dx = e.clientX - pressStartPosRef.current.x;
+    const dy = e.clientY - pressStartPosRef.current.y;
+    if (Math.hypot(dx, dy) > 10) {
+      clearLongPressTimer();
+    }
+  };
+
+  const displayedSchedule =
+    draggingId && previewSchedule ? previewSchedule : sortedSchedule;
 
   const freeHours = Math.floor(freeSummary.totalFreeMinutes / 60);
   const freeMins = freeSummary.totalFreeMinutes % 60;
@@ -463,15 +647,61 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
 
       {/* Günlük Zaman Akışı (Minimal Beyaz Kartlar) */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {sortedSchedule.map((block) => {
+        {draggingId ? (
+          <div
+            style={{
+              padding: '8px 14px',
+              borderRadius: 999,
+              backgroundColor: 'var(--accent-primary)',
+              color: '#ffffff',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              textAlign: 'center',
+              boxShadow: '0 6px 18px var(--accent-glow)',
+            }}
+          >
+            Sürükleyip bırak — saatler otomatik güncellenir
+          </div>
+        ) : (
+          <p
+            style={{
+              fontSize: '0.74rem',
+              color: 'var(--text-muted)',
+              textAlign: 'center',
+              margin: '0 0 2px',
+            }}
+          >
+            Sırasını ve saatini değiştirmek istediğin karta basılı tutup kaydırabilirsin.
+          </p>
+        )}
+
+        {displayedSchedule.map((block) => {
           const isFixed = block.kind === 'fixed';
           const isSleep = block.id === 'ess-sleep';
+          const isDragging = draggingId === block.id;
+          const isJiggling = Boolean(draggingId) && !isFixed && !isDragging;
           const visual = DOMAIN_STYLE[block.domain];
 
           return (
             <article
               key={block.id}
-              className={`task-card ${block.completed ? 'completed' : ''}`}
+              ref={(el) => {
+                if (el) {
+                  cardRefs.current.set(block.id, el);
+                } else {
+                  cardRefs.current.delete(block.id);
+                }
+              }}
+              onPointerDown={(e) => handleCardPointerDown(e, block)}
+              onPointerMove={handleCardPointerMove}
+              onPointerUp={clearLongPressTimer}
+              onPointerCancel={clearLongPressTimer}
+              onContextMenu={(e) => {
+                if (!isFixed) e.preventDefault();
+              }}
+              className={`task-card ${!isFixed ? 'task-card-movable' : ''} ${
+                isDragging ? 'task-card-dragging' : isJiggling ? 'task-card-jiggle' : ''
+              } ${block.completed ? 'completed' : ''}`}
               style={{
                 opacity: isFixed ? 0.78 : block.completed ? 0.85 : 1,
               }}
@@ -592,6 +822,15 @@ export const DailyScheduleView: React.FC<DailyScheduleViewProps> = ({
 
                     {!isFixed && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <GripVertical
+                          size={15}
+                          color={
+                            isDragging
+                              ? 'var(--accent-primary)'
+                              : 'var(--text-muted)'
+                          }
+                          style={{ opacity: isDragging ? 1 : 0.55, cursor: 'grab' }}
+                        />
                         {block.externalUrl && (
                           <a
                             href={block.externalUrl}

@@ -997,3 +997,80 @@ export function getAlternativeForBlock(
     completed: block.completed,
   };
 }
+
+/**
+ * Sürükle-bırak sıralaması sonrası sabit (fixed) blokları yerinde tutarak
+ * diğer tüm aktivitelerin saatlerini yeni sıralamaya göre akışkan biçimde yeniden hesaplar.
+ */
+export function recalculateScheduleOrder(
+  orderedBlocks: ScheduleBlock[],
+  wakeTime: string
+): ScheduleBlock[] {
+  if (orderedBlocks.length === 0) return orderedBlocks;
+
+  const fixedIntervals = orderedBlocks
+    .filter((b) => b.kind === 'fixed')
+    .map((b) => {
+      const start = toWakeRelativeMinutes(b.startTime, wakeTime);
+      let end = toWakeRelativeMinutes(b.endTime, wakeTime);
+      if (end <= start) end = start + Math.max(15, b.durationMinutes || 30);
+      return { id: b.id, start, end };
+    })
+    .sort((a, b) => a.start - b.start);
+
+  const movableStarts = orderedBlocks
+    .filter((b) => b.kind !== 'fixed')
+    .map((b) => toWakeRelativeMinutes(b.startTime, wakeTime));
+
+  let cursor =
+    movableStarts.length > 0
+      ? Math.min(...movableStarts)
+      : timeToMinutes(wakeTime);
+
+  const result: ScheduleBlock[] = [];
+
+  for (const block of orderedBlocks) {
+    if (block.kind === 'fixed') {
+      const f = fixedIntervals.find((item) => item.id === block.id);
+      if (f && cursor < f.end) {
+        cursor = f.end;
+      }
+      result.push(block);
+      continue;
+    }
+
+    const dur = Math.max(10, block.durationMinutes || 30);
+
+    // Sabit bloklarla çakışmayı önle
+    let placed = false;
+    let safety = 0;
+    while (!placed && safety < 20) {
+      safety++;
+      const overlapping = fixedIntervals.find(
+        (f) => cursor < f.end && cursor + dur > f.start
+      );
+      if (overlapping) {
+        cursor = overlapping.end;
+      } else {
+        placed = true;
+      }
+    }
+
+    const startMin = cursor;
+    const endMin = cursor + dur;
+    cursor = endMin;
+
+    result.push({
+      ...block,
+      startTime: minutesToTime(startMin),
+      endTime: minutesToTime(endMin),
+      durationMinutes: dur,
+    });
+  }
+
+  return result.sort(
+    (a, b) =>
+      toWakeRelativeMinutes(a.startTime, wakeTime) -
+      toWakeRelativeMinutes(b.startTime, wakeTime)
+  );
+}

@@ -755,6 +755,26 @@ export function App() {
     showToast('Özel blok zaman çizelgene eklendi.');
   };
 
+  const handleReorderSchedule = (nextSchedule: ScheduleBlock[]) => {
+    const nextState: AppState = {
+      ...state,
+      schedule: nextSchedule,
+    };
+    setState(nextState);
+    if (authUser) {
+      setSyncStatus('saving');
+      void saveUserCloudState(authUser, nextState).then((res) => {
+        if (res.error) {
+          setSyncStatus('error');
+        } else {
+          setLastSyncedAt(res.updatedAt ?? new Date().toISOString());
+          setSyncStatus('saved');
+        }
+      });
+    }
+    showToast('Aktivite sırası ve saatleri güncellendi!');
+  };
+
   const handleAddFromExplorer = (item: ExplorerAddPayload) => {
     setState((prev) => {
       const targetIdx = prev.schedule.findIndex(
@@ -1188,6 +1208,7 @@ export function App() {
                   onUpdateFixedBlocks={handleUpdateFixedBlocks}
                   onAddCustomBlock={handleAddCustomBlock}
                   onStartNewDay={handleStartNewDay}
+                  onReorderSchedule={handleReorderSchedule}
                 />
               </div>
             ) : activeTab === 'places' ? (
