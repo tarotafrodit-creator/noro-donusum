@@ -1,5 +1,11 @@
-import webpush from 'web-push';
+import * as webpushNs from 'web-push';
+import type { PushSubscription } from 'web-push';
 import { createClient } from '@supabase/supabase-js';
+
+const webpush =
+  typeof webpushNs.setVapidDetails === 'function'
+    ? webpushNs
+    : (webpushNs as unknown as { default: typeof webpushNs }).default;
 
 interface ReqLike {
   method?: string;
@@ -52,7 +58,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
     try {
       const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as {
         action?: string;
-        subscription?: webpush.PushSubscription;
+        subscription?: PushSubscription;
         journeyStartedAt?: string | null;
       };
 
@@ -112,7 +118,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
       try {
         const message = formatCounterMessage(row.journey_started_at);
         await webpush.sendNotification(
-          row.subscription as webpush.PushSubscription,
+          row.subscription as PushSubscription,
           JSON.stringify({
             title: 'Nöro-Dönüşüm Sayacı',
             body: message,
