@@ -21,15 +21,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       <div className="bottom-nav">
         <button
           type="button"
-          className={`bottom-nav-btn ${activeTab === 'plan' ? 'active' : ''}`}
-          onClick={() => onSelectTab('plan')}
-        >
-          <CalendarCheck size={20} strokeWidth={activeTab === 'plan' ? 2.4 : 1.9} />
-          <span>Plan</span>
-        </button>
-
-        <button
-          type="button"
           className={`bottom-nav-btn ${activeTab === 'places' ? 'active' : ''}`}
           onClick={() => onSelectTab('places')}
         >
@@ -39,23 +30,33 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
         <button
           type="button"
-          className="bottom-nav-crisis"
-          onClick={onOpenCrisis}
-          aria-label="Şimdi İstek Geldi - Acil Destek"
-        >
-          <div className="bottom-nav-crisis-pill">
-            <Flame size={22} />
-          </div>
-          <span className="bottom-nav-crisis-label">Kriz</span>
-        </button>
-
-        <button
-          type="button"
           className={`bottom-nav-btn ${activeTab === 'discover' ? 'active' : ''}`}
           onClick={() => onSelectTab('discover')}
         >
           <Compass size={20} strokeWidth={activeTab === 'discover' ? 2.4 : 1.9} />
           <span>Keşif</span>
+        </button>
+
+        <button
+          type="button"
+          className="bottom-nav-crisis"
+          onClick={() => onSelectTab('plan')}
+          aria-label="Günlük Planım"
+        >
+          <div className="bottom-nav-crisis-pill">
+            <CalendarCheck size={22} strokeWidth={activeTab === 'plan' ? 2.4 : 2.1} />
+          </div>
+          <span className="bottom-nav-crisis-label">Plan</span>
+        </button>
+
+        <button
+          type="button"
+          className="bottom-nav-btn"
+          onClick={onOpenCrisis}
+          aria-label="Şimdi İstek Geldi - Acil Destek"
+        >
+          <Flame size={20} strokeWidth={2} color="var(--accent-primary)" />
+          <span>Kriz</span>
         </button>
 
         <button
