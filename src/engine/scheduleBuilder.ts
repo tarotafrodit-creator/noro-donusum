@@ -169,18 +169,35 @@ export interface ScheduleBuildParams {
   recentTitles?: string[];
 }
 
-function splitFreeSlots(windows: TimeWindow[]): TimeWindow[] {
+function fitsSlotDuration(act: CatalogActivity, slotDuration: number): boolean {
+  return slotDuration >= act.minMinutes - 5 && slotDuration <= act.maxMinutes + 10;
+}
+
+function splitFreeSlots(windows: TimeWindow[], seed = 0): TimeWindow[] {
   const slots: TimeWindow[] = [];
+  const pattern = [45, 20, 55, 25, 45, 20, 50, 25];
+  let step = 0;
+
   for (const win of windows) {
     let cursor = win.start;
     let remaining = win.duration;
     while (remaining >= 10) {
-      if (remaining <= 75) {
+      if (remaining <= 60) {
         slots.push({ start: cursor, end: cursor + remaining, duration: remaining });
         break;
       }
-      // Büyük boşlukları çeşitli ritimlerde böl (45 dk, 60 dk, 90 dk vb.)
-      const chunk = remaining > 160 ? 60 : remaining > 110 ? 55 : 45;
+      if (remaining <= 75) {
+        const first = 45;
+        const second = remaining - first;
+        slots.push({ start: cursor, end: cursor + first, duration: first });
+        slots.push({ start: cursor + first, end: cursor + remaining, duration: second });
+        break;
+      }
+      let chunk = pattern[(step + Math.abs(seed)) % pattern.length];
+      step += 1;
+      if (remaining - chunk < 15) {
+        chunk = Math.max(20, remaining - 20);
+      }
       slots.push({ start: cursor, end: cursor + chunk, duration: chunk });
       cursor += chunk;
       remaining -= chunk;
@@ -602,7 +619,7 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
   }
 
   // 3. Kalan TÜM boş zaman pencerelerini 0 boşluk kalacak şekilde ve günlük zaman bütçelerine göre planla
-  const slots = splitFreeSlots(remainingWindows);
+  const slots = splitFreeSlots(remainingWindows, seedOffset);
   const usedTitles = new Set<string>();
   let wikiCursor = 0;
   let showCursor = 0;
@@ -765,7 +782,7 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
         (act) =>
           !usedTitles.has(act.title) &&
           (act.domain === 'learn_read' || act.domain === 'creative') &&
-          slot.duration >= act.minMinutes - 5
+          fitsSlotDuration(act, slot.duration)
       );
       const focusCatalogFresh = focusCatalogAll.filter(
         (act) => !recentSet.has(act.title.toLowerCase())
@@ -802,34 +819,44 @@ export function buildFullDaySchedule(params: ScheduleBuildParams): ScheduleBlock
       if (usedTitles.has(act.title)) return false;
       if (act.domain === 'kitchen' && !kitchenAllowed) return false;
       if (act.domain === 'media' && !canAddMediaToday) return false;
-      if (slot.duration < act.minMinutes - 5) return false;
-      if (slot.duration > act.maxMinutes + 25 && act.maxMinutes < 45) return false;
+      if (!fitsSlotDuration(act, slot.duration)) return false;
       if (act.timePreference && !act.timePreference.includes(bucket)) return false;
       return true;
     });
 
     const freshCandidates = candidates.filter((act) => !recentSet.has(act.title.toLowerCase()));
+    const durationMatchedAll = shuffledCatalog.filter(
+      (act) =>
+        !usedTitles.has(act.title) &&
+        fitsSlotDuration(act, slot.duration) &&
+        (act.domain !== 'kitchen' || kitchenAllowed) &&
+        (act.domain !== 'media' || canAddMediaToday)
+    );
     const fallbackCandidates =
       freshCandidates.length > 0
         ? freshCandidates
         : candidates.length > 0
         ? candidates
-        : shuffledCatalog.filter(
-            (act) =>
-              !usedTitles.has(act.title) &&
-              (act.domain !== 'kitchen' || kitchenAllowed) &&
-              (act.domain !== 'media' || canAddMediaToday)
-          );
+        : durationMatchedAll;
 
     const pool =
       fallbackCandidates.length > 0
         ? fallbackCandidates
+        : shuffledCatalog.filter(
+            (act) =>
+              fitsSlotDuration(act, slot.duration) &&
+              act.domain !== 'kitchen' &&
+              act.domain !== 'media'
+          );
+    const safePool =
+      pool.length > 0
+        ? pool
         : shuffledCatalog.filter((act) => act.domain !== 'kitchen' && act.domain !== 'media');
 
     // Çeşitliliği artırmak için bir önceki blokla aynı domain olmamasını tercih et
     const prevDomain = blocks[blocks.length - 1]?.domain;
-    const diversePool = pool.filter((a) => a.domain !== prevDomain);
-    const finalPool = diversePool.length > 0 ? diversePool : pool;
+    const diversePool = safePool.filter((a) => a.domain !== prevDomain);
+    const finalPool = diversePool.length > 0 ? diversePool : safePool;
 
     const chosen = pickFromArray(finalPool, idx * 7 + seedOffset + Math.floor(slot.start / 15));
     usedTitles.add(chosen.title);
@@ -956,7 +983,7 @@ export function getAlternativeForBlock(
 
   for (const act of ALL_CATALOG_ACTIVITIES) {
     if (act.title === block.title) continue;
-    if (slot.duration < act.minMinutes - 5) continue;
+    if (!fitsSlotDuration(act, slot.duration)) continue;
     options.push(makeCatalogBlock(slot, act, attemptOffset));
   }
 
